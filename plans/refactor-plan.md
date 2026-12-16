@@ -58,7 +58,7 @@ Decisions marked **(user chosen)** reflect the answers given during planning; ot
 ```
 ddns-simple-server/
 ├── AGENTS.md                        # AI/agent-oriented project guide
-├── pyproject.toml                   # setuptools, src layout, console entry point, pytest extra
+├── pyproject.toml                   # hatchling, src layout, console entry point, pytest extra
 ├── README.md                        # install / config / client / systemd / security
 ├── LICENSE                          # GPLv3
 ├── .gitignore
@@ -194,7 +194,7 @@ Response is JSON: `{"status": "ok", "message": "..."}`.
 
 Execution mode: **phase by phase**, with **tests interleaved per phase** and the repo kept green after each. **The user reviews each phase before it is committed** (no auto-commit per phase).
 
-- **[P0] Scaffolding** — `pyproject.toml` (setuptools, `src/` layout, console entry point `ddns-simple-server`, `pytest` dev extra, Python `>=3.12`), package skeleton. Verify with `pip install -e .`.
+- **[P0] Scaffolding** — `pyproject.toml` (hatchling, `src/` layout, console entry point `ddns-simple-server`, `pytest` dev extra, Python `>=3.12`), package skeleton. Verify with `pip install -e .`.
 - **[P1] `config.py`** — INI parsing + validation against the extended schema (§5). *Tests:* `tests/test_config.py`.
 - **[P2] `auth.py`** — per-user API-key registry, HMAC-SHA256 verify (`compare_digest`), anti-replay window, optional rate limit. *Tests:* `tests/test_auth.py`.
 - **[P3] `dns.py`** — `nsupdate` request building for A/AAAA/TXT, idempotency (skip unchanged records), IP validation, `subprocess.run` execution. *Tests:* `tests/test_dns.py`.
@@ -206,7 +206,7 @@ Execution mode: **phase by phase**, with **tests interleaved per phase** and the
 ## 12. Deliverables checklist (ordered)
 
 - [ ] `git init`, `.gitignore`, **GPLv3 `LICENSE`** (done).
-- [ ] **[P0]** `pyproject.toml` (setuptools, src layout, entry point, `pytest` dev extra, Python `>=3.12`).
+- [ ] **[P0]** `pyproject.toml` (hatchling, src layout, entry point, `pytest` dev extra, Python `>=3.12`).
 - [ ] **[P1]** `src/ddns_simple_server/config.py` (+ `tests/test_config.py`).
 - [ ] **[P2]** `src/ddns_simple_server/auth.py` (registry + HMAC + rate limit) (+ `tests/test_auth.py`).
 - [ ] **[P3]** `src/ddns_simple_server/dns.py` (nsupdate build + run) (+ `tests/test_dns.py`).
