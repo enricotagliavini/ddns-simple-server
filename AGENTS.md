@@ -1,0 +1,150 @@
+# AGENTS.md
+
+Instructional context for AI agents working in this repository. Read this first, then
+`plans/refactor-plan.md` — the plan is the source of truth for the target architecture.
+
+## Project
+
+`ddns-simple-server` is a small **Dynamic DNS (DDNS) daemon** that updates **BIND `named`**
+records on behalf of remote clients. A client reports its current public IP; the server
+authenticates the client and, if the IP changed, runs `nsupdate` (TSIG) to replace the zone's
+A/TXT records.
+
+- **Domain**: network/DNS infrastructure, self-hosted, low request volume.
+- **License**: **GPLv3** (`LICENSE`).
+- **Runtime**: Python **3.12+**, **stdlib at runtime**; the only optional dep is `systemd-python`
+  (for `sd_notify`), and `pytest` is the only optional dev dep. See the dependency policy below.
+
+## Repository state (IMPORTANT)
+
+This repo is a **work in progress** — a refactor has been agreed but not yet started.
+
+- **In git**: `.gitignore`, `LICENSE`, `plans/refactor-plan.md`.
+- **On disk, NOT yet in git**: the original files — `ddns-simple-server`, `ddns-simple-server.ini`,
+  `ddns-simple-server.service`, `generate_hash.sh`, `update_dns_record.sh`. These are the
+  pre-refactor baseline; they will be re-added during the refactor in their modern form.
+- **`plans/refactor-plan.md`** describes the target project end-to-end. Treat it as authoritative
+  for design decisions.
+
+Do **not** assume the original files are meant to be committed as-is; they are legacy code being rewritten.
+
+## Current code (pre-refactor)
+
+`ddns-simple-server` is a single, unstructured Python file. As of now it:
+
+1. Reads `/etc/ddns-simple-server/ddns-simple-server.ini` (`ConfigParser`).
+2. Double-forks to daemonize, drops privileges to the configured `user`/`group`, writes a PID file.
+3. Serves `http.server` on `port`; accepts `POST /` with `username` + `password`.
+4. Authenticates against a per-user sha-512 `crypt()` hash (`chash` in the `[dnsrecord]` section).
+5. If the client IP changed since last time, runs `nsupdate -k <keyfile>` to replace the zone's **A**
+   record and a **TXT** record (TXT holds a "Last changed" timestamp).
+
+Config sections: `[DDNS-OPTIONS]` (`listen`, `log_file`, `port`, `zone`, `user`, `group`) and one
+section per user (record name == section name; FQDN = `<name>.<zone>`), each with `chash` and `key`.
+
+## Target code (the refactor)
+
+A proper Python package (`src` layout, `pyproject.toml`, console entry point `ddns-simple-server`).
+
+- **Web layer**: stdlib `http.server.ThreadingHTTPServer` (zero runtime deps).
+- **Auth**: per-user **API key + HMAC-SHA256** signed requests (no cleartext passwords).
+- **Records**: **A, AAAA, TXT**, chosen per user; idempotent (skip unchanged records).
+- **Config**: keep INI, extended (see §5 of the plan).
+- **Deployment**: **systemd-first**, foreground, `Type=simple` (optional `Type=notify` via
+  `systemd-python`); optional `--fork` for non-systemd hosts. No PID file unless `--fork`.
+- **TLS**: **outsourced** — run behind a front proxy (httpd/nginx/caddy) that terminates TLS; the
+  service speaks cleartext HTTP only.
+- **Testing**: `pytest`; runtime deps stay at zero.
+
+See `plans/refactor-plan.md` §4–§11 for the full design, config schema, and ordered checklist.
+
+## Repository layout (planned)
+
+```
+ddns-simple-server/
+├── AGENTS.md                        # AI/agent-oriented project guide
+├── pyproject.toml                   # setuptools, src layout, console entry point, pytest extra
+├── README.md                        # install / config / client / systemd / security
+├── LICENSE                          # GPLv3 (present)
+├── .gitignore                       # present
+├── plans/
+│   └── refactor-plan.md             # source of truth for the refactor (present)
+├── src/ddns_simple_server/
+│   ├── __init__.py
+│   ├── __main__.py                  # argparse + orchestration (entry: ddns-simple-server)
+│   ├── config.py                    # INI parsing + validation
+│   ├── auth.py                      # API-key registry + HMAC verify + rate limit
+│   ├── dns.py                       # nsupdate request building + execution
+│   ├── server.py                    # HTTP handler, routing, JSON responses
+│   └── daemon.py                    # logging, fork, pidfile, privilege drop, signals
+├── tests/                           # test_config, test_auth, test_dns, test_server
+├── etc/ddns-simple-server/          # example config + keys/ (0600)
+├── systemd/                         # Type=simple (or Type=notify) unit
+└── scripts/                         # generate_api_key.sh, update_dns_record.sh (signed client)
+```
+
+Package name `ddns-simple-server` → import package `ddns_simple_server`; console command
+`ddns-simple-server` (`ddns_simple_server.__main__:main`).
+
+## Build / run / install
+
+### Current (legacy) daemon
+Run as root (it drops privileges itself); it daemonizes by default.
+
+```bash
+python3 /path/to/ddns-simple-server      # needs root to bind + drop privileges
+```
+
+Requires an INI at `/etc/ddns-simple-server/ddns-simple-server.ini` and a `named` reachable via
+`nsupdate` on localhost with a per-user TSIG key file.
+
+### Refactored project (once implemented)
+```bash
+pip install -e .            # install the package + console entry point
+pip install -e ".[dev]"     # also install pytest
+pytest                      # run the test suite
+ddns-simple-server --config /path/to/ddns-simple-server.ini
+```
+
+## Testing
+
+- Test framework: **pytest** (dev-only). Runtime deps remain stdlib-only.
+- `tests/test_config.py` — parse/validate valid + invalid configs; fail-fast on missing `key`/`api_key`.
+- `tests/test_auth.py` — HMAC verify (correct/incorrect key, tampered params, stale timestamp), `hmac.compare_digest`.
+- `tests/test_dns.py` — nsupdate request-string building for A/AAAA/TXT and idempotency (no subprocess).
+- `tests/test_server.py` — spin up `ThreadingHTTPServer` in a thread, drive it with `urllib` as a signed client, assert JSON/status; stub `dns.update` to avoid real nsupdate.
+
+## Development conventions
+
+- **Python 3.12+**. No Python 2/3 compatibility shims.
+- **GPLv3**. Keep the license header intent; do not relicense.
+- **Dependency policy — "as simple as possible, but as complex as necessary."** Third-party deps are
+  allowed, but each must be justified by a concrete need the stdlib cannot reasonably meet; adding a
+  dep merely because it exists is a quality regression. Ubiquity (distro-default packages) lowers the
+  bar. Currently that means: **zero runtime deps**, only `systemd-python` (optional, guarded import)
+  and `pytest` (dev).
+- Prefer stdlib (`http.server`, `configparser`, `subprocess`, `logging`, `hmac`).
+- **systemd-first**: foreground by default; only `--fork` daemonizes.
+- Write tests for behavior; keep the client/server boundary explicit.
+
+## Gotchas / known issues in the current code (fixed in the refactor)
+
+- **`crypt` is removed in Python 3.13+** — the legacy daemon uses `from crypt import crypt`, so it will
+  not even import on 3.13+. The refactor moves to HMAC API keys and drops password hashing entirely.
+- **`NameError`** in the key-missing path: `... % (user, config_file)` references an undefined `user`
+  (should be `username`).
+- **Non-constant-time password compare** (`chash == crypt(...)`) — replaced by `hmac.compare_digest`.
+- **Module-level mutable `nsupdate_cmd` list** mutated per request (`cmd[2] = key`) — unsafe under the
+  threaded server. Refactor builds a fresh command list per call.
+- **`sys.stdout = log_file`** logging hack — replaced by the `logging` module + `FileHandler`.
+- **No IPv6**; refactor adds AAAA. **No rate limiting**; refactor adds an optional limiter.
+- **No startup validation** that a user's `key`/`api_key` (or file existence) is present — refactor validates + fails fast.
+- **`del password`** gives false security (doesn't clear memory); adopt a clear secret-handling policy.
+
+## Key pointers
+
+- **Refactor plan (authoritative)**: `plans/refactor-plan.md`.
+- **License**: `LICENSE` (GPLv3).
+- **Legacy baseline (untracked)**: `ddns-simple-server`, `ddns-simple-server.ini`,
+  `ddns-simple-server.service`, `generate_hash.sh`, `update_dns_record.sh`.
+- **README** and **`AGENTS.md`** are refactor deliverables — create them as part of the refactor.
