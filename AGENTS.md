@@ -63,7 +63,7 @@ See `plans/refactor-plan.md` §4–§11 for the full design, config schema, and 
 ```
 ddns-simple-server/
 ├── AGENTS.md                        # AI/agent-oriented project guide
-├── pyproject.toml                   # setuptools, src layout, console entry point, pytest extra
+├── pyproject.toml                   # hatchling, src layout, console entry point, pytest extra
 ├── README.md                        # install / config / client / systemd / security
 ├── LICENSE                          # GPLv3 (present)
 ├── .gitignore                       # present
