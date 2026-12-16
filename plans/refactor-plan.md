@@ -190,26 +190,36 @@ Response is JSON: `{"status": "ok", "message": "..."}`.
 - `test_server.py`: spin up `ThreadingHTTPServer` in a thread, drive it with `urllib` as a signed client, assert JSON/status; stub `dns.update` to avoid real nsupdate.
 - Keep runtime deps at **zero**; `pytest` is the only optional dep.
 
-## 11. Deliverables checklist (ordered)
+## 11. Implementation phases
 
-- [ ] `git init`, `.gitignore`, **GPLv3 `LICENSE`**.
-- [ ] `pyproject.toml` (setuptools, src layout, entry point, `pytest` dev extra, Python `>=3.12`).
-- [ ] `src/ddns_simple_server/config.py`.
-- [ ] `src/ddns_simple_server/auth.py` (registry + HMAC + rate limit).
-- [ ] `src/ddns_simple_server/dns.py` (nsupdate build + run).
-- [ ] `src/ddns_simple_server/server.py` (handler + routing + JSON).
-- [ ] `src/ddns_simple_server/daemon.py` (logging, fork, pidfile, priv-drop, signals).
-- [ ] `src/ddns_simple_server/__main__.py` (argparse).
-- [ ] `tests/` (config, auth, dns, server).
-- [ ] `etc/ddns-simple-server/ddns-simple-server.ini` (example) + `keys/` note.
-- [ ] `system ddns-simple-server.service` (`Type=simple`, or `Type=notify` with `sd_notify` via `systemd-python`).
-- [ ] `scripts/generate_api_key.sh` (replaces `generate_hash.sh`).
-- [ ] `scripts/update_dns_record.sh` (signed client; replaces old client).
-- [ ] `README.md` and `AGENTS.md`.
-- [ ] `git add` + initial commit.
-- [ ] Run `pytest` and fix failures; report results.
+Execution mode: **phase by phase**, with **tests interleaved per phase** and the repo kept green after each. **The user reviews each phase before it is committed** (no auto-commit per phase).
 
-## 12. Open questions / assumptions
+- **[P0] Scaffolding** — `pyproject.toml` (setuptools, `src/` layout, console entry point `ddns-simple-server`, `pytest` dev extra, Python `>=3.12`), package skeleton. Verify with `pip install -e .`.
+- **[P1] `config.py`** — INI parsing + validation against the extended schema (§5). *Tests:* `tests/test_config.py`.
+- **[P2] `auth.py`** — per-user API-key registry, HMAC-SHA256 verify (`compare_digest`), anti-replay window, optional rate limit. *Tests:* `tests/test_auth.py`.
+- **[P3] `dns.py`** — `nsupdate` request building for A/AAAA/TXT, idempotency (skip unchanged records), IP validation, `subprocess.run` execution. *Tests:* `tests/test_dns.py`.
+- **[P4] `server.py`** — `ThreadingHTTPServer` + handler, `POST /update` + `GET /health`, JSON responses + status codes. *Tests:* `tests/test_server.py` (in-process server, signed client, `dns.update` stubbed).
+- **[P5] `daemon.py` + `__main__.py`** — logging setup, foreground run, optional `--fork`/pidfile, privilege drop, signals, guarded `sd_notify`, argparse wiring.
+- **[P6] Deployable assets + docs** — `etc/` example config + `keys/` note, `systemd/` unit (`Type=simple`/`notify`), `scripts/` (`generate_api_key.sh`, signed `update_dns_record.sh`), `README.md`.
+- **[P7] Final verification** — full `pytest`, end-to-end smoke test, mark the checklist below complete.
+
+## 12. Deliverables checklist (ordered)
+
+- [ ] `git init`, `.gitignore`, **GPLv3 `LICENSE`** (done).
+- [ ] **[P0]** `pyproject.toml` (setuptools, src layout, entry point, `pytest` dev extra, Python `>=3.12`).
+- [ ] **[P1]** `src/ddns_simple_server/config.py` (+ `tests/test_config.py`).
+- [ ] **[P2]** `src/ddns_simple_server/auth.py` (registry + HMAC + rate limit) (+ `tests/test_auth.py`).
+- [ ] **[P3]** `src/ddns_simple_server/dns.py` (nsupdate build + run) (+ `tests/test_dns.py`).
+- [ ] **[P4]** `src/ddns_simple_server/server.py` (handler + routing + JSON) (+ `tests/test_server.py`).
+- [ ] **[P5]** `src/ddns_simple_server/daemon.py` (logging, fork, pidfile, priv-drop, signals) + `__main__.py` (argparse).
+- [ ] **[P6]** `etc/ddns-simple-server/ddns-simple-server.ini` (example) + `keys/` note.
+- [ ] **[P6]** `system ddns-simple-server.service` (`Type=simple`, or `Type=notify` with `sd_notify` via `systemd-python`).
+- [ ] **[P6]** `scripts/generate_api_key.sh` (replaces `generate_hash.sh`).
+- [ ] **[P6]** `scripts/update_dns_record.sh` (signed client; replaces old client).
+- [ ] **[P6]** `README.md` (`AGENTS.md` already exists).
+- [ ] **[P7]** Run `pytest` and fix failures; report results.
+
+## 13. Open questions / assumptions
 
 - **TLS**: explicitly **out of scope** for this project — terminate TLS at a dedicated front proxy (httpd/nginx/caddy/…). This service speaks cleartext HTTP only. *(user chosen)*
 - **systemd `Type=notify`**: implementing `sd_notify(READY=1)` (so systemd waits for readiness) via the **`systemd-python`** package, with a guarded import so the service still runs without it (plain `Type=simple` fallback). Choose `Type=simple` or `Type=notify` for the unit. *(user chosen)*
