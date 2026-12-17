@@ -224,7 +224,7 @@ Execution mode: **phase by phase**, with **tests interleaved per phase** and the
 - [x] **[P6]** `scripts/generate_api_key.sh` (replaces `generate_hash.sh`).
 - [x] **[P6]** `scripts/update_dns_record.sh` (signed client; replaces old client).
 - [x] **[P6]** `README.md` (`AGENTS.md` already exists).
-- [ ] **[P7]** Run `pytest` and fix failures; report results.
+- [x] **[P7]** Run `pytest` and fix failures; report results.
 
 ## 13. Open questions / assumptions
 
