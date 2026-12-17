@@ -218,12 +218,12 @@ Execution mode: **phase by phase**, with **tests interleaved per phase** and the
 - [ ] **[P2]** `src/ddns_simple_server/auth.py` (registry + HMAC + rate limit) (+ `tests/test_auth.py`).
 - [ ] **[P3]** `src/ddns_simple_server/dns.py` (nsupdate build + run) (+ `tests/test_dns.py`).
 - [ ] **[P4]** `src/ddns_simple_server/server.py` (handler + routing + JSON) (+ `tests/test_server.py`).
-- [ ] **[P5]** `src/ddns_simple_server/daemon.py` (logging, fork, pidfile, priv-drop, signals) + `__main__.py` (argparse).
-- [ ] **[P6]** `etc/ddns-simple-server/ddns-simple-server.ini` (example) + `keys/` note.
-- [ ] **[P6]** `system ddns-simple-server.service` (`Type=simple`, or `Type=notify` with `sd_notify` via `systemd-python`).
-- [ ] **[P6]** `scripts/generate_api_key.sh` (replaces `generate_hash.sh`).
-- [ ] **[P6]** `scripts/update_dns_record.sh` (signed client; replaces old client).
-- [ ] **[P6]** `README.md` (`AGENTS.md` already exists).
+- [x] **[P5]** `src/ddns_simple_server/daemon.py` (logging, fork, pidfile, signals) + `__main__.py` (argparse).
+- [x] **[P6]** `etc/ddns-simple-server/ddns-simple-server.ini` (example) + `keys/` note.
+- [x] **[P6]** `systemd/ddns-simple-server.service` (`Type=simple`; optional `Type=notify` with `sd_notify` via `systemd-python`).
+- [x] **[P6]** `scripts/generate_api_key.sh` (replaces `generate_hash.sh`).
+- [x] **[P6]** `scripts/update_dns_record.sh` (signed client; replaces old client).
+- [x] **[P6]** `README.md` (`AGENTS.md` already exists).
 - [ ] **[P7]** Run `pytest` and fix failures; report results.
 
 ## 13. Open questions / assumptions

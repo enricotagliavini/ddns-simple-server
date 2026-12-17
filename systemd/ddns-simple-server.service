@@ -1,0 +1,17 @@
+[Unit]
+Description=ddns-simple-server (Dynamic DNS for BIND named)
+After=network.target
+
+[Service]
+Type=simple
+User=ddns
+Group=ddns
+# Foreground; logs go to the journal. Use --config to point at your INI.
+ExecStart=/usr/bin/ddns-simple-server --config /etc/ddns-simple-server/ddns-simple-server.ini
+# Optional readiness notification: set Type=notify and install the optional
+# systemd-python package to enable sd_notify(READY=1). Leave Type=simple otherwise.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

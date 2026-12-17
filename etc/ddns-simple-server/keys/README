@@ -1,0 +1,20 @@
+# Key files for ddns-simple-server
+
+This directory holds the per-user secrets the daemon needs. Protect everything here with
+mode `0600` and ownership by the service user. **Do not commit these files.**
+
+## BIND TSIG key (`key` in the INI)
+
+Used by `nsupdate` to authenticate DNS updates against `named`. Generate one per user:
+
+    nsupdate-generate -k keys/<name>.key <name>
+
+Then point the user's `key` option at `/etc/ddns-simple-server/keys/<name>.key`.
+
+## API key (`api_key` / `api_key_file` in the INI)
+
+The shared secret used for HMAC-SHA256 request signing. Generate one per user:
+
+    ../scripts/generate_api_key.sh keys/<name>.apikey
+
+Then set the user's `api_key_file` option to `/etc/ddns-simple-server/keys/<name>.apikey`.

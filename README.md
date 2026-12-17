@@ -1,0 +1,215 @@
+# ddns-simple-server
+
+A small **Dynamic DNS (DDNS)** daemon that updates **BIND `named`** records on behalf of
+remote clients. A client reports its current public IP; the server authenticates the client
+with an HMAC-signed request and, if the IP changed, runs `nsupdate` (TSIG) to replace the
+zone's **A / AAAA / TXT** records.
+
+- **Web layer**: stdlib [`http.server`](https://docs.python.org/3/library/http.server.html)
+  (`ThreadingHTTPServer`) — zero runtime dependencies, easy to run under systemd.
+- **Auth**: per-user **API key + HMAC-SHA256** signed requests (no cleartext passwords).
+- **Records**: **A, AAAA, TXT**, chosen per user; updates are idempotent.
+- **Config**: INI file (see [Configuration](#configuration)).
+- **Deployment**: **systemd-first** — runs in the foreground; optional `--fork` for
+  non-systemd hosts. No PID file unless `--fork`.
+- **Runtime deps**: **none** (stdlib only). `systemd-python` is optional (guarded import,
+  only for `sd_notify`); `pytest` is the only dev dependency.
+
+---
+
+## Requirements
+
+- Python **3.12+**
+- [`nsupdate`](https://bind9.com/manuals/b9v/refman.htm nsupdate.1) (BIND), reachable on
+  `localhost` by default, with a per-user TSIG key
+- `curl` (client script) and `openssl` (client signing); `head`/`od` as a fallback for key
+  generation
+
+---
+
+## Installation
+
+```bash
+pip install .                 # or: pip install -e . for a development install
+pip install -e ".[dev]"       # also install pytest
+```
+
+This installs the `ddns-simple-server` console command. Run it with `--help` to see the
+options.
+
+---
+
+## Configuration
+
+Configuration is an INI file (the example lives at
+[`etc/ddns-simple-server/ddns-simple-server.ini`](etc/ddns-simple-server/ddns-simple-server.ini)):
+
+```ini
+[DDNS-OPTIONS]
+listen = 127.0.0.1          # bind address (use 0.0.0.0 only behind a TLS front-end)
+port = 8080
+log_file = /var/log/ddns-simple-server.log   # only used with --fork (see below)
+zone = ddns.example.com
+user = ddns                # service account the systemd unit runs as (User=/Group=)
+group = ddns
+ttl = 60                   # default record TTL (seconds)
+signature_ttl = 300        # HMAC timestamp validity window (seconds, anti-replay)
+rate_limit = 0             # max requests/IP/minute (0 = disabled)
+
+# one section per user; the section name is the record name (FQDN = <name>.<zone>)
+[dnsrecord]
+key = /etc/ddns-simple-server/keys/dnsrecord.key   # BIND TSIG key file for nsupdate
+api_key_file = /etc/ddns-simple-server/keys/dnsrecord.apikey
+records = A              # space-separated: A, AAAA, TXT (must include A and/or AAAA)
+```
+
+### Options
+
+| Option | Meaning |
+|--------|---------|
+| `listen` | Bind address. Use `127.0.0.1` (or behind a TLS front-end); `0.0.0.0` exposes it directly. |
+| `port` | Bind port (1–65535). Privileged ports (<1024) need `AmbientCapabilities=CAP_NET_BIND_SERVICE` on the unit. |
+| `log_file` | Log file path. **Only used with `--fork`**; under systemd logs go to the journal. |
+| `zone` | Default zone. Users may override with a per-user `zone`. |
+| `user` / `group` | Service account the systemd unit runs the service as (set `User=`/`Group=` in the unit). |
+| `ttl` | Default record TTL (seconds). Per-user override allowed. |
+| `signature_ttl` | HMAC timestamp validity window, seconds (anti-replay). |
+| `rate_limit` | Max requests per IP per minute (`0` = disabled). |
+
+Each user section requires a `key` (TSIG key file) and exactly one of `api_key` (inline) or
+`api_key_file`. `records` must include at least one of `A` / `AAAA`.
+
+> **`api_key` is stored in the clear** because HMAC verification needs the real secret. Keep
+> the config file at mode `0600`, owned by the service user. Prefer `api_key_file` so the
+> secret lives in its own `0600` file.
+
+---
+
+## Setting up keys
+
+Both live under `etc/ddns-simple-server/keys/` (see the note in that directory). Protect
+everything there with mode `0600`.
+
+1. **BIND TSIG key** — one per user, for `nsupdate`:
+
+   ```bash
+   nsupdate-generate -k etc/ddns-simple-server/keys/dnsrecord.key dnsrecord
+   ```
+
+2. **API key** — one per user, for request signing:
+
+   ```bash
+   ./scripts/generate_api_key.sh etc/ddns-simple-server/keys/dnsrecord.apikey
+   ```
+
+   Point the user's `api_key_file` (or `api_key`) at it.
+
+---
+
+## Running
+
+### systemd (recommended)
+
+1. Create the service user/group (here `ddns`):
+
+   ```bash
+   sudo groupadd --system ddns
+   sudo useradd --system --gid ddns --no-create-home --home-dir /etc/ddns-simple-server ddns
+   ```
+
+2. Install the config and keys (mode `0600`), then the unit:
+
+   ```bash
+   sudo install -d -o ddns -g ddns -m 0755 /etc/ddns-simple-server
+   sudo install -m 0600 etc/ddns-simple-server/ddns-simple-server.ini /etc/ddns-simple-server/
+   sudo install -d -o ddns -g ddns -m 0700 etc/ddns-simple-server/keys   # copy keys in, 0600
+   sudo install -m 0644 systemd/ddns-simple-server.service \
+       /etc/systemd/system/ddns-simple-server.service
+
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now ddns-simple-server
+   ```
+
+3. Check it:
+
+   ```bash
+   systemctl status ddns-simple-server
+   journalctl -u ddns-simple-server -f        # logs (foreground output) go here
+   ```
+
+The unit uses `Type=simple` and logs to the console (captured by the journal). To use
+`sd_notify(READY=1)` readiness instead, install the optional `systemd-python` package and
+change `Type=simple` to `Type=notify` in the unit.
+
+### Non-systemd hosts
+
+Use `--fork` to daemonize (double-fork) and write a PID file:
+
+```bash
+sudo ddns-simple-server --config /etc/ddns-simple-server/ddns-simple-server.ini --fork
+```
+
+(On such hosts, run the launcher as the service user directly — the service performs no
+privilege dropping.)
+
+### Options
+
+| Flag | Description |
+|------|-------------|
+| `-c`, `--config` | INI path (default `/etc/ddns-simple-server/ddns-simple-server.ini`). |
+| `--fork` | Daemonize (double-fork) for non-systemd hosts; writes a PID file. |
+| `--pidfile` | PID file path (default `/run/ddns-simple-server.pid`; only with `--fork`). |
+| `--debug` | Log at DEBUG level instead of INFO. |
+| `--version` | Print the version. |
+
+---
+
+## Client
+
+`scripts/update_dns_record.sh` signs a request with the user's API key and POSTs it to the
+server's `/update` endpoint. The signature covers `timestamp + username + ipv4 + ipv6`, so
+tampering or replay (older than `signature_ttl`) is rejected.
+
+```bash
+./scripts/update_dns_record.sh \
+    --url https://dns.example.com \
+    --username dnsrecord \
+    --api-key-file /etc/ddns-simple-server/keys/dnsrecord.apikey \
+    --ipv4 203.0.113.7 \
+    --ipv6 2001:db8::7
+```
+
+Response (JSON): `{"status": "ok", "message": "updated A", "records": ["A"]}` or
+`{"status": "ok", "message": "no changes"}`.
+
+---
+
+## Security notes
+
+- **No cleartext passwords** — clients authenticate with an API key + HMAC-SHA256 signature.
+- **Anti-replay** — signatures include an epoch `timestamp` validated within `signature_ttl`.
+- **Rate limiting** — optional per-IP limiter (`rate_limit`).
+- **TLS is outsourced** — this service speaks cleartext HTTP. Terminate TLS at a front proxy
+  (nginx, Caddy, httpd) that forwards to this service (typically over `localhost`). Bind to
+  `127.0.0.1` unless a front proxy is in front.
+- **Secrets** — config and key files are `0600`, owned by the service user. The API key is
+  stored in the clear by necessity (HMAC needs the real secret).
+- **Privileges** — under systemd the service runs as `User=`/`Group=` and drops no
+  privileges itself.
+
+---
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+Runtime dependencies stay at zero; `pytest` is the only optional (dev) dependency.
+
+---
+
+## License
+
+GPLv3. See [`LICENSE`](LICENSE).
