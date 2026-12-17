@@ -213,11 +213,11 @@ Execution mode: **phase by phase**, with **tests interleaved per phase** and the
 ## 12. Deliverables checklist (ordered)
 
 - [ ] `git init`, `.gitignore`, **GPLv3 `LICENSE`** (done).
-- [ ] **[P0]** `pyproject.toml` (hatchling, src layout, entry point, `pytest` dev extra, Python `>=3.12`).
-- [ ] **[P1]** `src/ddns_simple_server/config.py` (+ `tests/test_config.py`).
-- [ ] **[P2]** `src/ddns_simple_server/auth.py` (registry + HMAC + rate limit) (+ `tests/test_auth.py`).
-- [ ] **[P3]** `src/ddns_simple_server/dns.py` (nsupdate build + run) (+ `tests/test_dns.py`).
-- [ ] **[P4]** `src/ddns_simple_server/server.py` (handler + routing + JSON) (+ `tests/test_server.py`).
+- [x] **[P0]** `pyproject.toml` (hatchling, src layout, entry point, `pytest` dev extra, Python `>=3.12`).
+- [x] **[P1]** `src/ddns_simple_server/config.py` (+ `tests/test_config.py`).
+- [x] **[P2]** `src/ddns_simple_server/auth.py` (registry + HMAC + rate limit) (+ `tests/test_auth.py`).
+- [x] **[P3]** `src/ddns_simple_server/dns.py` (nsupdate build + run) (+ `tests/test_dns.py`).
+- [x] **[P4]** `src/ddns_simple_server/server.py` (handler + routing + JSON) (+ `tests/test_server.py`).
 - [x] **[P5]** `src/ddns_simple_server/daemon.py` (logging, fork, pidfile, signals) + `__main__.py` (argparse).
 - [x] **[P6]** `etc/ddns-simple-server/ddns-simple-server.ini` (example) + `keys/` note.
 - [x] **[P6]** `systemd/ddns-simple-server.service` (`Type=simple`; optional `Type=notify` with `sd_notify` via `systemd-python`).
