@@ -72,7 +72,7 @@ ddns-simple-server/
 │       ├── auth.py                  # API-key registry + HMAC verify + rate limit
 │       ├── dns.py                   # nsupdate request building + execution
 │       ├── server.py                # HTTP handler, routing, JSON responses
-│       └── daemon.py                # logging setup, fork, pidfile, privilege drop, signals
+│       └── daemon.py                # logging setup, fork, pidfile, signals
 ├── tests/
 │   ├── conftest.py
 │   ├── test_config.py
@@ -104,9 +104,9 @@ port = 8080
 log_file = /var/log/ddns-simple-server.log
 # default zone (per-user override allowed)
 zone = ddns.example.com
-# privilege drop (must exist in the system DB)
+# service account the systemd unit runs the service as (Unit file: User=/Group=)
 user = ddns
-group = nobody
+group = ddns
 # behaviour
 ttl = 60                    # default record TTL (seconds)
 signature_ttl = 300         # HMAC timestamp validity window (seconds, anti-replay)
@@ -176,9 +176,16 @@ Response is JSON: `{"status": "ok", "message": "..."}`.
 - **Systemd-first**: the daemon runs in the **foreground**. No `--fork` ⇒ **no PID file**.
 - **systemd unit type**: `Type=simple` by default; `Type=notify` is supported if useful. `sd_notify` (`READY=1`) is done via the **`systemd-python`** package (widely available on distros by default), so no hand-rolled socket handling is needed.
 - Optional `--fork` performs the classic double-fork daemonization for non-systemd hosts; only in this mode does it write a PID file.
-- Read config + key files **as root**, then drop to `user`/`group` (bind is done after drop; privileged ports need `AmbientCapabilities=CAP_NET_BIND_SERVICE`).
+- The service runs as the account named by ``user``/``group`` in the config, set by the
+  ``User=``, ``Group=`` directives of the systemd unit. It is **not** started as root and
+  performs **no** in-process privilege drop. (On non-systemd hosts using ``--fork``, run
+  the launcher as the service user directly.) Privileged ports therefore need
+  ``AmbientCapabilities=CAP_NET_BIND_SERVICE`` on the unit rather than root.
 - Signals: `SIGTERM`/`SIGINT` -> graceful shutdown; `logging` module drives all output.
-- Ensure the log directory exists at startup; the PID dir is only created under `--fork`.
+- Logs go to the **console** (stderr, captured by the journal) when running in the
+  foreground; only under `--fork` — where the daemon has no console — is a log file used.
+- Ensure the log file's directory exists at startup (only reached under `--fork`); the PID
+  dir is likewise only created under `--fork`.
 - **TLS is intentionally out of scope** — terminate TLS at the front proxy and forward the cleartext request to this service (typically over `localhost`), so no certificate handling lives here.
 
 ## 10. Testing
@@ -199,7 +206,7 @@ Execution mode: **phase by phase**, with **tests interleaved per phase** and the
 - **[P2] `auth.py`** — per-user API-key registry, HMAC-SHA256 verify (`compare_digest`), anti-replay window, optional rate limit. *Tests:* `tests/test_auth.py`.
 - **[P3] `dns.py`** — `nsupdate` request building for A/AAAA/TXT, idempotency (skip unchanged records), IP validation, `subprocess.run` execution. *Tests:* `tests/test_dns.py`.
 - **[P4] `server.py`** — `ThreadingHTTPServer` + handler, `POST /update` + `GET /health`, JSON responses + status codes. *Tests:* `tests/test_server.py` (in-process server, signed client, `dns.update` stubbed).
-- **[P5] `daemon.py` + `__main__.py`** — logging setup, foreground run, optional `--fork`/pidfile, privilege drop, signals, guarded `sd_notify`, argparse wiring.
+- **[P5] `daemon.py` + `__main__.py`** — console/file logging, foreground run, optional `--fork`/pidfile, signals, guarded `sd_notify`, argparse wiring.
 - **[P6] Deployable assets + docs** — `etc/` example config + `keys/` note, `systemd/` unit (`Type=simple`/`notify`), `scripts/` (`generate_api_key.sh`, signed `update_dns_record.sh`), `README.md`.
 - **[P7] Final verification** — full `pytest`, end-to-end smoke test, mark the checklist below complete.
 

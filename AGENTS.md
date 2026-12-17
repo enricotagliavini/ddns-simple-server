@@ -76,7 +76,7 @@ ddns-simple-server/
 │   ├── auth.py                      # API-key registry + HMAC verify + rate limit
 │   ├── dns.py                       # nsupdate request building + execution
 │   ├── server.py                    # HTTP handler, routing, JSON responses
-│   └── daemon.py                    # logging, fork, pidfile, privilege drop, signals
+│   └── daemon.py                    # logging, fork, pidfile, signals
 ├── tests/                           # test_config, test_auth, test_dns, test_server
 ├── etc/ddns-simple-server/          # example config + keys/ (0600)
 ├── systemd/                         # Type=simple (or Type=notify) unit
