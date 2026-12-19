@@ -67,6 +67,8 @@ ddns-simple-server/
 ├── README.md                        # install / config / client / systemd / security
 ├── LICENSE                          # GPLv3 (present)
 ├── .gitignore                       # present
+├── .github/workflows/
+│   └── release.yml                  # tag-triggered GitHub Release (v*/b* tags)
 ├── plans/
 │   └── refactor-plan.md             # source of truth for the refactor (present)
 ├── src/ddns_simple_server/
@@ -126,6 +128,11 @@ ddns-simple-server --config /path/to/ddns-simple-server.ini
 - Prefer stdlib (`http.server`, `configparser`, `subprocess`, `logging`, `hmac`).
 - **systemd-first**: foreground by default; only `--fork` daemonizes.
 - Write tests for behavior; keep the client/server boundary explicit.
+- **Releases**: pushing a tag `vMAJOR.MINOR.PATCH` (stable) or `bMAJOR.MINOR.PATCH` (pre-release)
+  triggers `.github/workflows/release.yml`. It builds the wheel/sdist, validates the tag against the
+  version in `pyproject.toml` (and that `src/ddns_simple_server/__init__.py`'s `__version__` is in
+  sync — keep both in step when bumping), then creates a GitHub Release with the built artifacts.
+  `b*` tags produce a pre-release. Nothing is published to PyPI.
 
 ## Gotchas / known issues in the current code (fixed in the refactor)
 
