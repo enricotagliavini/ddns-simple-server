@@ -1,0 +1,10 @@
+# Project-local rpmlint filters for ddns-simple-server.
+#
+# rpmlint auto-loads this file when checking a single file/folder from this
+# directory (see rpmlint lint.py _load_rpmlintrc). Each addFilter() line
+# suppresses one known false positive.
+#
+# The words below are legitimate technical terms / product names that the en_US
+# spell checker does not know. They are NOT typos, so we filter the
+# spelling-error findings for them. Keep this list minimal and justified.
+addFilter(r"spelling-error.* \b(nsupdate|systemd|sysusers|nginx|cleartext)\b")

@@ -108,6 +108,45 @@ pytest                      # run the test suite
 ddns-simple-server --config /path/to/ddns-simple-server.ini
 ```
 
+## RPM packaging (fedpkg)
+
+The package is packaged for Fedora/RHEL via `ddns-simple-server.spec` at the repo root.
+
+- **Guidelines** (authoritative for any change to the spec):
+  - Fedora Packaging Guidelines: https://docs.fedoraproject.org/en-US/packaging-guidelines/
+  - RPM Packaging Guide: https://rpm-packaging-guide.github.io/
+- **Build tool**: use **`fedpkg`** (local/mock builds, `fedpkg srpm`), **never `rpmbuild`
+  directly** — mock provides the clean buildroot the spec assumes.
+- **Source**: the **sdist** attached to the GitHub Release (tag `b<version>` / `v<version>`),
+  rebuilt from source per the guidelines. The pre-built wheel is ignored. When bumping
+  `Version`, update `%global gh_tag` and `Source0` to match the tag you push.
+- **Versioning**: `%autorelease` + `%autochangelog` (rpmautospec). Do **not** hand-write
+  `Release:` numbers or changelog entries — rpmautospec derives them from git history/tags.
+- **Service account**: the `ddns` user/group are created via a **sysusers.d snippet**
+  (`/usr/lib/sysusers.d/ddns-simple-server.conf`, type `u!` = fully locked), generated
+  inline in `%install`. rpm ≥ 4.20 runs `systemd-sysusers` before unpacking the payload, so
+  `%attr(0600,ddns,ddns)` on the config resolves. Do **not** add `useradd` scriptlets.
+- **Config**: `/etc/ddns-simple-server/ddns-simple-server.ini` is `%config(noreplace)` and
+  mode `0600` owned by `ddns` (it can hold inline API keys); the `keys/` dir is `0700`.
+
+### Build / test workflow
+
+```bash
+fedpkg srpm                              # parse the spec + bundle sources into an SRPM
+rpmlint ddns-simple-server-*.src.rpm     # MANDATORY gate — see below
+fedpkg local                             # full local build via mock (needs mock + buildroot)
+```
+
+**Mandatory rpmlint step**: run `rpmlint` on the freshly built **SRPM** *before* any build/test
+step. The SRPM embeds the spec, so this one invocation runs the spec-file checks too — including
+`macro-in-comment` (a `%`-macro sequence inside a `#` comment), undefined macros, and bad `%files`
+entries — plus the package/tag checks. Pass the SRPM as the **single** argument: rpmlint then
+auto-loads `ddns-simple-server.rpmlintrc` from this directory (it only auto-loads when exactly one
+file/folder is given). Treat a non-clean rpmlint run as a blocker: fix the finding, or add a
+justified `addFilter(r"...")` line to `ddns-simple-server.rpmlintrc`, before proceeding. The
+current rpmlintrc filters only known spell-checker false positives (`nsupdate`, `systemd`,
+`sysusers`, `nginx`, `cleartext`); keep that list minimal.
+
 ## Testing
 
 - Test framework: **pytest** (dev-only). Runtime deps remain stdlib-only.
