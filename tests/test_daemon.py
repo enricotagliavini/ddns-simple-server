@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from ddns_simple_server import __main__, daemon
+from ddns_simple_server import __main__, __version__, daemon
 
 
 class _FakeServer:
@@ -166,4 +166,6 @@ def test_main_version(capsys):
     with pytest.raises(SystemExit) as exc:
         __main__.main(["--version"])
     assert exc.value.code == 0
-    assert "0.1.0" in capsys.readouterr().out
+    # Assert against the package's __version__ (single source of truth), never a
+    # hardcoded literal — a literal breaks on every version bump.
+    assert __version__ in capsys.readouterr().out
