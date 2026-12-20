@@ -23,7 +23,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0"]
+dev = ["pytest>=6.0"]
 
 [project.scripts]
 ddns-simple-server = "ddns_simple_server.__main__:main"
