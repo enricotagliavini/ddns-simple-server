@@ -169,9 +169,10 @@ current rpmlintrc filters only known spell-checker false positives (`nsupdate`, 
 - Write tests for behavior; keep the client/server boundary explicit.
 - **Releases**: pushing a tag `vMAJOR.MINOR.PATCH` (stable) or `bMAJOR.MINOR.PATCH` (pre-release)
   triggers `.github/workflows/release.yml`. It builds the wheel/sdist, validates the tag against the
-  version in `pyproject.toml` (and that `src/ddns_simple_server/__init__.py`'s `__version__` is in
-  sync — keep both in step when bumping), then creates a GitHub Release with the built artifacts.
-  `b*` tags produce a pre-release. Nothing is published to PyPI.
+  version in `src/ddns_simple_server/__init__.py` (`__version__` is the single source of truth;
+  `pyproject.toml` declares the version as dynamic and hatch reads it from that file), then creates
+  a GitHub Release with the built artifacts. `b*` tags produce a pre-release. Nothing is published
+  to PyPI.
 
 ## Gotchas / known issues in the current code (fixed in the refactor)
 

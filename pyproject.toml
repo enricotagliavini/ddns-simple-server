@@ -29,7 +29,7 @@ dev = ["pytest>=6.0"]
 ddns-simple-server = "ddns_simple_server.__main__:main"
 
 [tool.hatch.version]
-source = "pyproject"
+path = "src/ddns_simple_server/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ddns_simple_server"]
