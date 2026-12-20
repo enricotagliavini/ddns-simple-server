@@ -49,7 +49,7 @@ jobs:
           TAG="${{ github.ref_name }}"
           VERSION_FILE="src/ddns_simple_server/__init__.py"
 
-          # Single source of truth for the version; hatch reads this dynamically.
+          # Single source of truth for the version; setuptools reads this dynamically.
           SRC_VERSION="$(grep -E "^[[:space:]]*__version__[[:space:]]*=" "$VERSION_FILE" \
             | head -n1 \
             | sed -E 's/.*= *"([^"]+)".*/\1/')"

@@ -1,0 +1,17 @@
+# Unlike hatchling, setuptools does not put the whole git tree into the sdist.
+# List explicitly everything the RPM spec (%install/%check) and repo parity need.
+include .gitignore
+include AGENTS.md
+include LICENSE
+include README.md
+include ddns-simple-server.rpmlintrc
+include ddns-simple-server.spec
+include sources
+include etc/ddns-simple-server/ddns-simple-server.ini
+include etc/ddns-simple-server/keys/README
+graft .github
+graft plans
+graft scripts
+graft systemd
+graft tests
+recursive-include src *.py

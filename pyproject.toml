@@ -1,6 +1,6 @@
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "ddns-simple-server"
@@ -28,11 +28,19 @@ dev = ["pytest>=6.0"]
 [project.scripts]
 ddns-simple-server = "ddns_simple_server.__main__:main"
 
-[tool.hatch.version]
-path = "src/ddns_simple_server/__init__.py"
+# src layout: the import package lives under src/.
+# license-files: bundle LICENSE into the wheel (PEP 639 License-File metadata),
+# which %pyproject_save_files -l in the RPM spec asserts.
+[tool.setuptools]
+package-dir = { "" = "src" }
+license-files = ["LICENSE"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/ddns_simple_server"]
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Single source of truth for the version: src/ddns_simple_server/__init__.py
+[tool.setuptools.dynamic]
+version = { attr = "ddns_simple_server.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

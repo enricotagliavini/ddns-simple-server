@@ -63,7 +63,8 @@ See `plans/refactor-plan.md` §4–§11 for the full design, config schema, and 
 ```
 ddns-simple-server/
 ├── AGENTS.md                        # AI/agent-oriented project guide
-├── pyproject.toml                   # hatchling, src layout, console entry point, pytest extra
+├── pyproject.toml                   # setuptools, src layout, console entry point, pytest extra
+├── MANIFEST.in                      # sdist file list (setuptools does not bundle the git tree)
 ├── README.md                        # install / config / client / systemd / security
 ├── LICENSE                          # GPLv3 (present)
 ├── .gitignore                       # present
@@ -122,6 +123,15 @@ The package is packaged for Fedora/RHEL via `ddns-simple-server.spec` at the rep
   `Version`, update `%global gh_tag` and `Source0` to match the tag you push.
 - **Versioning**: `%autorelease` + `%autochangelog` (rpmautospec). Do **not** hand-write
   `Release:` numbers or changelog entries — rpmautospec derives them from git history/tags.
+- **Build backend**: **setuptools** (not hatchling) — EL repos do not package hatchling for their
+  python3.14 stack, so `python3.14dist(hatchling)` buildrequires cannot be satisfied there. The
+  sdist file set is maintained by `MANIFEST.in` (unlike hatchling, setuptools does not bundle the
+  whole git tree); keep it in sync when adding files the spec consumes (`systemd/`, `etc/`,
+  `scripts/`, `tests/`).
+- **Python version**: EL9's stock `python3` is 3.9, below `requires-python >=3.12`, so the spec
+  builds against the python3.14 stack on EL9 only (`%if 0%{?rhel} == 9`), via the overridable
+  global `el9_python_version` (default `3.14`; override with
+  `rpmbuild --define 'el9_python_version X.Y'`). EL10 (stock python3.12) and Fedora need nothing.
 - **Service account**: the `ddns` user/group are created via a **sysusers.d snippet**
   (`/usr/lib/sysusers.d/ddns-simple-server.conf`, type `u!` = fully locked), generated
   inline in `%install`. rpm ≥ 4.20 runs `systemd-sysusers` before unpacking the payload, so
@@ -170,7 +180,7 @@ current rpmlintrc filters only known spell-checker false positives (`nsupdate`, 
 - **Releases**: pushing a tag `vMAJOR.MINOR.PATCH` (stable) or `bMAJOR.MINOR.PATCH` (pre-release)
   triggers `.github/workflows/release.yml`. It builds the wheel/sdist, validates the tag against the
   version in `src/ddns_simple_server/__init__.py` (`__version__` is the single source of truth;
-  `pyproject.toml` declares the version as dynamic and hatch reads it from that file), then creates
+  `pyproject.toml` declares the version as dynamic and setuptools reads it from that file), then creates
   a GitHub Release with the built artifacts. `b*` tags produce a pre-release. Nothing is published
   to PyPI.
 

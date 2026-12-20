@@ -19,7 +19,17 @@ URL:            https://github.com/enricotagliavini/ddns-simple-server
 Source0:        %{url}/releases/download/%{gh_tag}/%{pypi_name}-%{version}.tar.gz
 
 BuildArch:      noarch
+# EL9's stock python3 is 3.9, below this package's requires-python (>=3.12),
+# so build against the python3.14 stack there. EL10 and Fedora ship a new
+# enough stock python3, so they need nothing. The EL9 python version is an
+# overridable global: rpmbuild --define 'el9_python_version 3.12' ...
+%if 0%{?rhel} == 9
+%{!?el9_python_version: %global el9_python_version 3.14}
+%global python3_pkgversion %{el9_python_version}
+BuildRequires:  python%{el9_python_version}-devel
+%else
 BuildRequires:  python3-devel
+%endif
 BuildRequires:  systemd-rpm-macros
 # The end-to-end client test drives scripts/update_dns_record.sh, which needs
 # curl and openssl. The test skips when they are missing, but we want it to run.
