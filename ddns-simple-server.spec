@@ -48,7 +48,7 @@ TLS is outsourced: run the daemon behind a front proxy (nginx, Caddy, httpd)
 that terminates TLS; the daemon itself speaks cleartext HTTP only.
 
 %prep
-%autosetup
+%autosetup -n %{pypi_name}-%{version}
 
 %generate_buildrequires
 %pyproject_buildrequires -x dev
