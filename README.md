@@ -46,22 +46,33 @@ Configuration is an INI file (the example lives at
 
 ```ini
 [DDNS-OPTIONS]
-listen = 127.0.0.1          # bind address (use 0.0.0.0 only behind a TLS front-end)
+# bind address (use 0.0.0.0 only behind a TLS front-end)
+listen = 127.0.0.1
 port = 8080
-log_file = /var/log/ddns-simple-server.log   # only used with --fork (see below)
+# only used with --fork (see below)
+log_file = /var/log/ddns-simple-server.log
 zone = ddns.example.com
-user = ddns                # service account the systemd unit runs as (User=/Group=)
+# service account the systemd unit runs as (User=/Group=)
+user = ddns
 group = ddns
-ttl = 60                   # default record TTL (seconds)
-signature_ttl = 300        # HMAC timestamp validity window (seconds, anti-replay)
-rate_limit = 0             # max requests/IP/minute (0 = disabled)
+# default record TTL (seconds)
+ttl = 60
+# HMAC timestamp validity window (seconds, anti-replay)
+signature_ttl = 300
+# max requests/IP/minute (0 = disabled)
+rate_limit = 0
 
 # one section per user; the section name is the record name (FQDN = <name>.<zone>)
 [dnsrecord]
-key = /etc/ddns-simple-server/keys/dnsrecord.key   # BIND TSIG key file for nsupdate
+# BIND TSIG key file for nsupdate
+key = /etc/ddns-simple-server/keys/dnsrecord.key
 api_key_file = /etc/ddns-simple-server/keys/dnsrecord.apikey
-records = A              # space-separated: A, AAAA, TXT (must include A and/or AAAA)
+# space-separated: A, AAAA, TXT (must include A and/or AAAA)
+records = A
 ```
+
+> **Note:** comments must be on their own line — Python's `configparser` does not strip
+> inline comments, so `key = value # comment` would make the comment part of the value.
 
 ### Options
 

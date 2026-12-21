@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pathlib
+import re
 import textwrap
 
 import pytest
@@ -551,3 +553,53 @@ def test_default_constants():
     assert DEFAULT_RATE_LIMIT == 0
     assert config.VALID_RECORD_TYPES == ("A", "AAAA", "TXT")
     assert config.REQUIRED_ADDRESS_RECORDS == ("A", "AAAA")
+
+
+# ---------------------------------------------------------------------------
+# Shipped example config
+# ---------------------------------------------------------------------------
+
+EXAMPLE_INI = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "etc"
+    / "ddns-simple-server"
+    / "ddns-simple-server.ini"
+)
+
+
+def test_shipped_example_config_loads(tmp_path):
+    """The shipped example must parse cleanly.
+
+    Regression guard: configparser does not strip inline comments, so any
+    ``key = value # comment`` in the example would leak the comment into the
+    value and make the example fail at startup.
+    """
+    text = EXAMPLE_INI.read_text(encoding="utf-8")
+    # point the example's api_key_file at a real temp file so the load can succeed
+    api_key_file = tmp_path / "dnsrecord.apikey"
+    api_key_file.write_text("topsecret\n", encoding="utf-8")
+    text = re.sub(
+        r"^api_key_file = .*$",
+        f"api_key_file = {api_key_file}",
+        text,
+        flags=re.MULTILINE,
+    )
+    path = tmp_path / "ddns-simple-server.ini"
+    path.write_text(text, encoding="utf-8")
+
+    cfg = load_config(str(path))
+
+    assert cfg.options.listen == "127.0.0.1"
+    assert cfg.options.port == 8080
+    assert cfg.options.log_file == "/var/log/ddns-simple-server.log"
+    assert cfg.options.zone == "ddns.example.com"
+    assert cfg.options.user == "ddns"
+    assert cfg.options.group == "ddns"
+    assert cfg.options.ttl == DEFAULT_TTL
+    assert cfg.options.signature_ttl == DEFAULT_SIGNATURE_TTL
+    assert cfg.options.rate_limit == DEFAULT_RATE_LIMIT
+
+    user = cfg.users["dnsrecord"]
+    assert user.key == "/etc/ddns-simple-server/keys/dnsrecord.key"
+    assert user.api_key == "topsecret"
+    assert user.records == ("A",)
