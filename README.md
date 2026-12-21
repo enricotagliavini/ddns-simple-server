@@ -214,7 +214,7 @@ Response (JSON): `{"status": "ok", "message": "updated A", "records": ["A"]}` or
 
 ```bash
 pip install -e ".[dev]"
-pytest
+./run_tests.sh              # full test suite (sets PYTHONPATH=src; no install required)
 ```
 
 Runtime dependencies stay at zero; `pytest` is the only optional (dev) dependency.

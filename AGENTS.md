@@ -105,7 +105,7 @@ Requires an INI at `/etc/ddns-simple-server/ddns-simple-server.ini` and a `named
 ```bash
 pip install -e .            # install the package + console entry point
 pip install -e ".[dev]"     # also install pytest
-pytest                      # run the test suite
+./run_tests.sh              # run the test suite (the commit gate; sets PYTHONPATH=src)
 ddns-simple-server --config /path/to/ddns-simple-server.ini
 ```
 
@@ -159,6 +159,10 @@ current rpmlintrc filters only known spell-checker false positives (`nsupdate`, 
 
 ## Testing
 
+- **Gate**: `./run_tests.sh` (repo root) is the sanctioned way to run the suite — it sets
+  `PYTHONPATH=src` so the src-layout package resolves without an editable install. A change is
+  only considered successful and ready to commit when the **full** suite passes with this
+  command; do not rely on a bare `pytest` (it fails without the package installed or on path).
 - Test framework: **pytest** (dev-only). Runtime deps remain stdlib-only.
 - `tests/test_config.py` — parse/validate valid + invalid configs; fail-fast on missing `key`/`api_key`.
 - `tests/test_auth.py` — HMAC verify (correct/incorrect key, tampered params, stale timestamp), `hmac.compare_digest`.
