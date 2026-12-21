@@ -136,9 +136,11 @@ The package is packaged for Fedora/RHEL via `ddns-simple-server.spec` at the rep
   global `el9_python_version` (default `3.14`; override with
   `rpmbuild --define 'el9_python_version X.Y'`). EL10 (stock python3.12) and Fedora need nothing.
 - **Service account**: the `ddns` user/group are created via a **sysusers.d snippet**
-  (`/usr/lib/sysusers.d/ddns-simple-server.conf`, type `u!` = fully locked), generated
-  inline in `%install`. rpm ≥ 4.20 runs `systemd-sysusers` before unpacking the payload, so
-  `%attr(0600,ddns,ddns)` on the config resolves. Do **not** add `useradd` scriptlets.
+  (`/usr/lib/sysusers.d/ddns-simple-server.conf`: explicit `g` line + `u!` = fully locked
+  user whose primary group is `ddns`), generated inline in `%install`. The `!` suffix needs
+  systemd ≥ 257 and is omitted on EL9 (systemd 252–255) via `%if 0%{?rhel} == 9`. rpm ≥ 4.20
+  runs `systemd-sysusers` before unpacking the payload, so `%attr(0600,ddns,ddns)` on the
+  config resolves. Do **not** add `useradd` scriptlets.
 - **Config**: `/etc/ddns-simple-server/ddns-simple-server.ini` is `%config(noreplace)` and
   mode `0600` owned by `ddns` (it can hold inline API keys); the `keys/` dir is `0700`.
 

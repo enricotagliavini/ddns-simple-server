@@ -76,12 +76,25 @@ install -Dm 0644 -t %{buildroot}%{_unitdir} systemd/ddns-simple-server.service
 # Service account. Shipped as a sysusers.d snippet: rpm (4.20 and newer) runs
 # systemd-sysusers before unpacking the payload, so the ddns user and group
 # already exist when the config files below are installed. No useradd
-# scriptlets are needed.
+# scriptlets are needed. The 'g' line makes the group explicit (a 'u' line
+# creates a same-named group implicitly and uses it as the primary group);
+# the '!' suffix on 'u' fully locks the account (also for non-password auth
+# like SSH) and requires systemd >= 257, which RHEL9 (252-255) lacks — so
+# the suffix is omitted there only.
 install -d -m 0755 %{buildroot}%{_sysusersdir}
+%if 0%{?rhel} == 9
 cat > %{buildroot}%{_sysusersdir}/ddns-simple-server.conf <<'EOF'
 #Type Name ID  GECOS                       Home directory Shell
+g    ddns -    -                           -               -
+u    ddns -    "ddns-simple-server daemon" -               -
+EOF
+%else
+cat > %{buildroot}%{_sysusersdir}/ddns-simple-server.conf <<'EOF'
+#Type Name ID  GECOS                       Home directory Shell
+g    ddns -    -                           -               -
 u!   ddns -    "ddns-simple-server daemon" -               -
 EOF
+%endif
 
 # Example configuration. It can hold inline API keys, so it is mode 0600 and
 # owned by the service account; noreplace preserves local edits on upgrade.
