@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from ddns_simple_server.dns import (
@@ -286,6 +288,47 @@ def test_nsupdate_failure_raises_dns_update_error():
     req = DDNSUpdate(name="dnsrecord", zone="ddns.example.com", ttl=60, ipv4="1.2.3.4")
     with pytest.raises(DNSUpdateError, match="exit 1"):
         client.update(req, "/k")
+
+
+def test_nsupdate_command_and_input_logged_at_info(caplog):
+    caplog.set_level(logging.INFO, logger="ddns_simple_server.dns")
+    client = DNSClient(runner=fake_runner(returncode=0))
+    req = DDNSUpdate(name="dnsrecord", zone="ddns.example.com", ttl=60, ipv4="1.2.3.4")
+    client.update(req, "/keys/ddns.key")
+
+    records = [r for r in caplog.records if r.name == "ddns_simple_server.dns"]
+    assert len(records) == 1
+    record = records[0]
+    assert record.levelno == logging.INFO
+    assert "nsupdate -k /keys/ddns.key" in record.getMessage()
+    assert "update add dnsrecord 60 A 1.2.3.4" in record.getMessage()
+
+
+def test_nothing_logged_when_update_skipped(caplog):
+    caplog.set_level(logging.INFO, logger="ddns_simple_server.dns")
+    client = DNSClient(runner=fake_runner(returncode=0))
+    req = DDNSUpdate(name="dnsrecord", zone="ddns.example.com", ttl=60, ipv4="1.2.3.4")
+    client.update(req, "/k")
+    caplog.clear()
+    client.update(req, "/k")  # unchanged -> nsupdate not run, nothing logged
+
+    assert [r for r in caplog.records if r.name == "ddns_simple_server.dns"] == []
+
+
+def test_nsupdate_failure_logged_at_error(caplog):
+    caplog.set_level(logging.INFO, logger="ddns_simple_server.dns")
+    client = DNSClient(runner=fake_runner(returncode=1, stderr="zone not found\n"))
+    req = DDNSUpdate(name="dnsrecord", zone="ddns.example.com", ttl=60, ipv4="1.2.3.4")
+    with pytest.raises(DNSUpdateError):
+        client.update(req, "/k")
+
+    errors = [
+        r for r in caplog.records
+        if r.name == "ddns_simple_server.dns" and r.levelno == logging.ERROR
+    ]
+    assert len(errors) == 1
+    assert "exit 1" in errors[0].getMessage()
+    assert "zone not found" in errors[0].getMessage()
 
 
 def test_default_runner_used_when_none():

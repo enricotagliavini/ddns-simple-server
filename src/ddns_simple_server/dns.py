@@ -11,10 +11,13 @@ The subprocess call is injectable so tests can run without ``nsupdate`` or netwo
 from __future__ import annotations
 
 import ipaddress
+import logging
 import subprocess
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Callable
+
+logger = logging.getLogger("ddns_simple_server.dns")
 
 # Default nsupdate target. The legacy daemon always used 'localhost'; keep that default.
 DEFAULT_NSUPDATE_SERVER = "localhost"
@@ -174,8 +177,16 @@ class DNSClient:
         write = replace(update, update_txt=address_changed, records=tuple(records_to_write))
         input_text = build_nsupdate_input(write, server=self._server)
 
+        # Always log the exact command and input: essential for troubleshooting.
+        logger.info(
+            "running nsupdate -k %s with input:\n%s",
+            keyfile,
+            input_text.rstrip("\n"),
+        )
+
         returncode, stderr = self._runner(input_text, keyfile, self._timeout)
         if returncode != 0:
+            logger.error("nsupdate failed (exit %d): %s", returncode, stderr.strip())
             raise DNSUpdateError(
                 f"nsupdate failed (exit {returncode}): {stderr.strip()}"
             )
