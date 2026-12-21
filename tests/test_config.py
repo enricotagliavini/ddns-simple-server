@@ -308,6 +308,33 @@ def test_bad_port(tmp_path, bad_port):
         load_config(_write(tmp_path, ini))
 
 
+# ---------------------------------------------------------------------------
+# listen address validation (IPv4 or IPv6 literal only)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "listen",
+    ["127.0.0.1", "0.0.0.0", "::1", "::", "2001:db8::1"],
+)
+def test_valid_listen_addresses(tmp_path, listen):
+    ini = BASE_INI.replace("listen = 127.0.0.1", f"listen = {listen}")
+    cfg = load_config(_write(tmp_path, ini))
+    assert cfg.options.listen == listen
+
+
+@pytest.mark.parametrize(
+    "bad_listen",
+    ["localhost", "nope", "0.0.0.256", "::g"],
+)
+def test_invalid_listen_rejected(tmp_path, bad_listen):
+    ini = BASE_INI.replace("listen = 127.0.0.1", f"listen = {bad_listen}")
+    with pytest.raises(
+        config.ConfigError, match="must be a valid IPv4 or IPv6 address"
+    ):
+        load_config(_write(tmp_path, ini))
+
+
 def test_no_user_sections(tmp_path):
     ini = textwrap.dedent(
         """\
@@ -589,7 +616,7 @@ def test_shipped_example_config_loads(tmp_path):
 
     cfg = load_config(str(path))
 
-    assert cfg.options.listen == "127.0.0.1"
+    assert cfg.options.listen == "::1"
     assert cfg.options.port == 8080
     assert cfg.options.log_file == "/var/log/ddns-simple-server.log"
     assert cfg.options.zone == "ddns.example.com"

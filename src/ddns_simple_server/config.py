@@ -11,6 +11,7 @@ daemon startup flow and would make this module hard to test in isolation.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from configparser import ConfigParser
 from dataclasses import dataclass
@@ -106,7 +107,7 @@ def load_config(path: str) -> Config:
 
 def _parse_options(section: "ConfigParser._SectionProxy") -> Options:
     return Options(
-        listen=_require(section, "listen", OPTIONS_SECTION),
+        listen=_validate_listen(_require(section, "listen", OPTIONS_SECTION), OPTIONS_SECTION),
         port=_validate_port(_require(section, "port", OPTIONS_SECTION), OPTIONS_SECTION),
         log_file=_require(section, "log_file", OPTIONS_SECTION),
         zone=_require(section, "zone", OPTIONS_SECTION),
@@ -224,6 +225,23 @@ def _validate_port(value: str, where: str) -> int:
             f"option {port!r} in [{where}] is out of range; port must be 1-65535"
         )
     return port
+
+
+def _validate_listen(value: str, where: str) -> str:
+    """Validate that ``listen`` is a literal IPv4 or IPv6 address.
+
+    Hostnames are rejected on purpose: the server picks its socket family from the
+    address (IPv4 -> AF_INET, IPv6 -> dual-stack AF_INET6), so the bind address must
+    be unambiguous at config-load time.
+    """
+    try:
+        ipaddress.ip_address(value)
+    except ValueError as exc:
+        raise ConfigError(
+            f"option 'listen' in [{where}] must be a valid IPv4 or IPv6 address, "
+            f"got {value!r} (e.g. 127.0.0.1, ::1, ::)"
+        ) from exc
+    return value
 
 
 def _validate_non_negative_int(

@@ -7,6 +7,7 @@ Spins up a real ``ThreadingHTTPServer`` on an ephemeral port and drives it with
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import time
 import urllib.error
@@ -19,9 +20,24 @@ import pytest
 from ddns_simple_server.auth import Auth, compute_signature
 from ddns_simple_server.config import load_config
 from ddns_simple_server.dns import DDNSUpdate, DNSUpdateError, InvalidIP, UpdateResult
-from ddns_simple_server.server import DDNSServer, UpdateHandler
+from ddns_simple_server.server import DDNSServer, UpdateHandler, _client_ip
 
 SECRET = "topsecret"
+
+
+def _ipv6_available() -> bool:
+    """True if this host can bind an IPv6 loopback socket."""
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+ipv6_only = pytest.mark.skipif(
+    not _ipv6_available(), reason="IPv6 not available on this host"
+)
 
 
 def write_config(tmp_path, *, inline_api_key=True):
@@ -60,17 +76,17 @@ class FakeDNS:
 
 
 class LiveServer:
-    """A started server bound to an ephemeral port on 127.0.0.1.
+    """A started server bound to an ephemeral port on ``listen`` (default 127.0.0.1).
 
     The config uses a valid port so ``load_config`` validation passes, but we bind
     directly to port 0 here to avoid any port collision between tests.
     """
 
-    def __init__(self, config, dns):
+    def __init__(self, config, dns, listen="127.0.0.1"):
         self.config = config
         self.dns = dns
         self.server = DDNSServer(
-            ("127.0.0.1", 0),
+            (listen, 0),
             UpdateHandler,
             config=config,
             auth=Auth(config),
@@ -96,8 +112,8 @@ class LiveServer:
 
 
 @contextmanager
-def running(dns, config_path):
-    server = LiveServer(load_config(config_path), dns)
+def running(dns, config_path, listen="127.0.0.1"):
+    server = LiveServer(load_config(config_path), dns, listen=listen)
     try:
         yield server.start()
     finally:
@@ -154,6 +170,61 @@ def test_update_wrong_method_404(tmp_path):
     with running(FakeDNS(), config_path) as srv:
         status, _ = _request("GET", f"http://127.0.0.1:{srv.port}/update")
     assert status == 404
+
+
+# ---------------------------------------------------------------------------
+# dual-stack listening (IPv6 primary, IPv4 via IPv4-mapped addresses)
+# ---------------------------------------------------------------------------
+
+
+def _make_server(listen):
+    """Construct a DDNSServer on an ephemeral port (binds in the constructor)."""
+    return DDNSServer(
+        (listen, 0), UpdateHandler, config=None, auth=None, dns=None
+    )
+
+
+def test_ipv4_listen_uses_af_inet():
+    server = _make_server("127.0.0.1")
+    try:
+        assert server.address_family == socket.AF_INET
+    finally:
+        server.server_close()
+
+
+@ipv6_only
+def test_ipv6_listen_uses_dual_stack_af_inet6():
+    server = _make_server("::")
+    try:
+        assert server.address_family == socket.AF_INET6
+        # V6ONLY must be off so IPv4 clients are accepted on the same socket.
+        assert server.socket.getsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY) == 0
+    finally:
+        server.server_close()
+
+
+@ipv6_only
+def test_dual_stack_socket_serves_ipv6_and_ipv4(tmp_path):
+    config_path = write_config(tmp_path)
+    dns = FakeDNS()
+    with running(dns, config_path, listen="::") as srv:
+        status6, body6 = _request("GET", f"http://[::1]:{srv.port}/health")
+        status4, body4 = _request("GET", f"http://127.0.0.1:{srv.port}/health")
+    assert status6 == 200
+    assert body6["status"] == "ok"
+    assert status4 == 200
+    assert body4["status"] == "ok"
+
+
+def test_client_ip_unwraps_ipv4_mapped():
+    # On a dual-stack socket IPv4 clients arrive as ::ffff:1.2.3.4; rate-limit
+    # buckets and logs must show the plain IPv4 address.
+    assert _client_ip(("::ffff:1.2.3.4", 4444, 0, 0)) == "1.2.3.4"
+
+
+def test_client_ip_passes_through_native_addresses():
+    assert _client_ip(("127.0.0.1", 4444, 0, 0)) == "127.0.0.1"
+    assert _client_ip(("2001:db8::1", 4444, 0, 0)) == "2001:db8::1"
 
 
 # ---------------------------------------------------------------------------

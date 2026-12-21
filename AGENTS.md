@@ -46,7 +46,10 @@ section per user (record name == section name; FQDN = `<name>.<zone>`), each wit
 
 A proper Python package (`src` layout, `pyproject.toml`, console entry point `ddns-simple-server`).
 
-- **Web layer**: stdlib `http.server.ThreadingHTTPServer` (zero runtime deps).
+- **Web layer**: stdlib `http.server.ThreadingHTTPServer` (zero runtime deps). Dual-stack:
+  an IPv4 `listen` address binds `AF_INET`; an IPv6 address (e.g. `::`) binds `AF_INET6`
+  with `IPV6_V6ONLY=0` (IPv6 primary, IPv4 via IPv4-mapped addresses). `listen` must be a
+  literal IP (validated in `config.py`).
 - **Auth**: per-user **API key + HMAC-SHA256** signed requests (no cleartext passwords).
 - **Records**: **A, AAAA, TXT**, chosen per user; idempotent (skip unchanged records).
 - **Config**: keep INI, extended (see §5 of the plan).

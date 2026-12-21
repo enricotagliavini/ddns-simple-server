@@ -46,8 +46,10 @@ Configuration is an INI file (the example lives at
 
 ```ini
 [DDNS-OPTIONS]
-# bind address (use 0.0.0.0 only behind a TLS front-end)
-listen = 127.0.0.1
+# bind address (IPv4 or IPv6 literal): '::1' (default) is IPv6 loopback;
+# '::' is dual-stack (IPv6 + IPv4); '127.0.0.1' is IPv4 loopback. Exposing
+# beyond loopback only behind a TLS front-end.
+listen = ::1
 port = 8080
 # only used with --fork (see below)
 log_file = /var/log/ddns-simple-server.log
@@ -78,7 +80,7 @@ records = A
 
 | Option | Meaning |
 |--------|---------|
-| `listen` | Bind address. Use `127.0.0.1` (or behind a TLS front-end); `0.0.0.0` exposes it directly. |
+| `listen` | Bind address (IPv4 or IPv6 literal). Default `::1` = IPv6 loopback; `::` = dual-stack (serves IPv6 and IPv4, IPv6 preferred); `127.0.0.1` = IPv4 loopback. Exposing beyond loopback is only recommended behind a TLS front-end. |
 | `port` | Bind port (1–65535). Privileged ports (<1024) need `AmbientCapabilities=CAP_NET_BIND_SERVICE` on the unit. |
 | `log_file` | Log file path. **Only used with `--fork`**; under systemd logs go to the journal. |
 | `zone` | Default zone. Users may override with a per-user `zone`. |
@@ -201,8 +203,10 @@ Response (JSON): `{"status": "ok", "message": "updated A", "records": ["A"]}` or
 - **Anti-replay** — signatures include an epoch `timestamp` validated within `signature_ttl`.
 - **Rate limiting** — optional per-IP limiter (`rate_limit`).
 - **TLS is outsourced** — this service speaks cleartext HTTP. Terminate TLS at a front proxy
-  (nginx, Caddy, httpd) that forwards to this service (typically over `localhost`). Bind to
-  `127.0.0.1` unless a front proxy is in front.
+  (nginx, Caddy, httpd) that forwards to this service (typically over `localhost`). Bind to a
+  loopback address — the default `::1` (IPv6); use `::` (dual-stack) if the front proxy or
+  clients connect over IPv4, or `127.0.0.1` on hosts without IPv6 — unless a front proxy is
+  in front.
 - **Secrets** — config and key files are `0600`, owned by the service user. The API key is
   stored in the clear by necessity (HMAC needs the real secret).
 - **Privileges** — under systemd the service runs as `User=`/`Group=` and drops no

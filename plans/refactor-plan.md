@@ -98,7 +98,10 @@ Console command: **`ddns-simple-server`** (`ddns_simple_server.__main__:main`).
 ```ini
 [DDNS-OPTIONS]
 # network
-listen = 127.0.0.1          # bind address (0.0.0.0 to expose directly; TLS front-end recommended)
+listen = ::1                # bind address; default IPv6 loopback. '::' = dual-stack
+                            # (IPv6 + IPv4, IPv6 preferred); '127.0.0.1' for hosts
+                            # without IPv6. Exposing beyond loopback only behind a
+                            # TLS front-end
 port = 8080
 # where to write logs
 log_file = /var/log/ddns-simple-server.log
@@ -168,6 +171,10 @@ Response is JSON: `{"status": "ok", "message": "..."}`.
 
 - `POST /update` — sign and send a DDNS update (see §6/§7).
 - `GET /health` — liveness probe (`200 OK`), no auth.
+- **Dual-stack listening**: an IPv4 `listen` address binds `AF_INET`; an IPv6 address (e.g.
+  `::`) binds `AF_INET6` with `IPV6_V6ONLY=0`, so one socket serves IPv6 natively and
+  accepts IPv4 clients via IPv4-mapped addresses. IPv6 is the primary family when the
+  host has it; `listen` must be a literal IP (validated at config load).
 - 404 for other routes; clear JSON error bodies.
 - HTTP status codes: `200` ok / nothing-to-change, `400` bad request, `401` bad signature / unknown key, `429` rate limited, `500` nsupdate failure.
 
