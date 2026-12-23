@@ -1,0 +1,20 @@
+# User unit — install to ~/.config/systemd/user/ (see README, "Client").
+# Runs update_dns_record_auto.sh on a schedule via ddns-update.timer.
+# Machine-specific connection settings live in an environment file so this
+# unit can be copied to the client machine as-is.
+
+[Unit]
+Description=Update ddns-simple-server DNS records from this host's addresses
+
+[Service]
+Type=oneshot
+# Connection settings for the client script, e.g.:
+#   DDNS_URL=https://dns.example.com
+#   DDNS_USERNAME=dnsrecord
+#   DDNS_API_KEY_FILE=/home/you/.config/ddns-simple-server/keys/dnsrecord.apikey
+# The leading "-" makes a missing file non-fatal; the script then fails with a
+# clear "--url is required" error in the journal instead of the unit failing
+# opaquely at environment-load time.
+EnvironmentFile=-%h/.config/ddns-simple-server/update.conf
+# Adjust the script path if it lives elsewhere on this machine.
+ExecStart=%h/.local/bin/update_dns_record_auto.sh --url $DDNS_URL --username $DDNS_USERNAME --api-key-file $DDNS_API_KEY_FILE

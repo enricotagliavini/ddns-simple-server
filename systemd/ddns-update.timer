@@ -1,0 +1,14 @@
+# User unit — install to ~/.config/systemd/user/ alongside ddns-update.service.
+
+[Unit]
+Description=Hourly ddns record update (and 5 min after boot)
+
+[Timer]
+OnCalendar=hourly
+# Also fire shortly after boot, so a fresh host publishes its address without
+# waiting for the next hourly slot. For user units this is relative to the user
+# manager start (i.e. boot, when lingering is enabled; otherwise login).
+OnBootSec=5min
+
+[Install]
+WantedBy=timers.target

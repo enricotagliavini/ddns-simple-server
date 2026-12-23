@@ -210,6 +210,38 @@ Addresses can be overridden with `--iface` / `--ipv4` / `--ipv6`; if only one ad
 available, the other record is simply skipped (with a warning). The script exits non-zero on
 HTTP or connection errors.
 
+### Schedule it with a systemd user timer
+
+On the client machine, run the update hourly (and 5 minutes after boot) with the shipped user
+units (`systemd/ddns-update.service` + `systemd/ddns-update.timer`):
+
+```bash
+# 1. Put the script where the unit expects it (or edit ExecStart in the unit).
+mkdir -p ~/.local/bin
+cp scripts/update_dns_record_auto.sh ~/.local/bin/
+
+# 2. Install the units.
+mkdir -p ~/.config/systemd/user
+cp systemd/ddns-update.service systemd/ddns-update.timer ~/.config/systemd/user/
+
+# 3. Connection settings (the unit reads them via EnvironmentFile).
+mkdir -p ~/.config/ddns-simple-server
+cat > ~/.config/ddns-simple-server/update.conf <<EOF
+DDNS_URL=https://dns.example.com
+DDNS_USERNAME=dnsrecord
+DDNS_API_KEY_FILE=$HOME/.config/ddns-simple-server/keys/dnsrecord.apikey
+EOF
+
+# 4. Enable the timer.
+systemctl --user daemon-reload
+systemctl --user enable --now ddns-update.timer
+```
+
+User units only run while the user is logged in; to also run at boot without a login, enable
+lingering: `sudo loginctl enable-linger $USER`. Inspect with
+`systemctl --user list-timers ddns-update.timer` and logs with
+`journalctl --user-unit ddns-update.service`.
+
 ---
 
 ## Security notes
