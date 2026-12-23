@@ -15,3 +15,7 @@ env/
 .pytest_cache/
 .mypy_cache/
 .ruff/
+
+# rpms and archives
+*.rpm
+*.tar.gz
