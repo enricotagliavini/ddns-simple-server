@@ -94,9 +94,13 @@ def build_nsupdate_input(update: DDNSUpdate, *, server: str) -> str:
 
     Only the record types in ``update.records`` that have a value (or that are TXT with
     ``update_txt``) are emitted. The output ends with a trailing ``send`` line.
+
+    Record names are fully qualified (``<name>.<zone>.``): nsupdate does not append the
+    zone to relative names in update commands, so a bare name would be rejected by named
+    with NOTZONE.
     """
     lines = [f"server {server}", f"zone {update.zone}"]
-    name = update.name
+    name = f"{update.name}.{update.zone}."
     for record_type in update.records:
         if record_type == "A" and update.ipv4:
             lines.append(f"update delete {name} A")

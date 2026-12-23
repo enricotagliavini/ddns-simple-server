@@ -89,8 +89,8 @@ def test_build_input_a_only():
     expected = (
         "server localhost\n"
         "zone ddns.example.com\n"
-        "update delete dnsrecord A\n"
-        "update add dnsrecord 60 A 1.2.3.4\n"
+        "update delete dnsrecord.ddns.example.com. A\n"
+        "update add dnsrecord.ddns.example.com. 60 A 1.2.3.4\n"
         "send\n"
     )
     assert out == expected
@@ -111,12 +111,12 @@ def test_build_input_a_and_aaaa_and_txt():
     expected = (
         "server 127.0.0.1\n"
         "zone ddns.example.com\n"
-        "update delete dnsrecord A\n"
-        "update add dnsrecord 60 A 1.2.3.4\n"
-        "update delete dnsrecord AAAA\n"
-        "update add dnsrecord 60 AAAA 2001:db8::1\n"
-        "update delete dnsrecord TXT\n"
-        'update add dnsrecord 60 TXT "ddns-simple-server updated 2026-12-17 10:00:00+00:00 from 1.2.3.4"\n'
+        "update delete dnsrecord.ddns.example.com. A\n"
+        "update add dnsrecord.ddns.example.com. 60 A 1.2.3.4\n"
+        "update delete dnsrecord.ddns.example.com. AAAA\n"
+        "update add dnsrecord.ddns.example.com. 60 AAAA 2001:db8::1\n"
+        "update delete dnsrecord.ddns.example.com. TXT\n"
+        'update add dnsrecord.ddns.example.com. 60 TXT "ddns-simple-server updated 2026-12-17 10:00:00+00:00 from 1.2.3.4"\n'
         "send\n"
     )
     assert out == expected
@@ -181,7 +181,7 @@ def test_update_runs_nsupdate_and_reports_changed():
     input_text, keyfile, timeout = calls[0]
     assert keyfile == "/keys/ddns.key"
     assert timeout == 15
-    assert "update add dnsrecord 60 A 1.2.3.4" in input_text
+    assert "update add dnsrecord.ddns.example.com. 60 A 1.2.3.4" in input_text
 
 
 def test_update_is_idempotent_for_unchanged_address():
@@ -301,7 +301,7 @@ def test_nsupdate_command_and_input_logged_at_info(caplog):
     record = records[0]
     assert record.levelno == logging.INFO
     assert "nsupdate -k /keys/ddns.key" in record.getMessage()
-    assert "update add dnsrecord 60 A 1.2.3.4" in record.getMessage()
+    assert "update add dnsrecord.ddns.example.com. 60 A 1.2.3.4" in record.getMessage()
 
 
 def test_nothing_logged_when_update_skipped(caplog):

@@ -155,14 +155,16 @@ Response is JSON: `{"status": "ok", "message": "..."}`.
   ```
   server 127.0.0.1
   zone <zone>
-  update delete <name> A
-  update add <name> <ttl> A <ipv4>
-  update delete <name> AAAA
-  update add <name> <ttl> AAAA <ipv6>
-  update delete <name> TXT
-  update add <name> <ttl> TXT "ddns-simple-server updated <iso> from <ip>"
+  update delete <name>.<zone>. A
+  update add <name>.<zone>. <ttl> A <ipv4>
+  update delete <name>.<zone>. AAAA
+  update add <name>.<zone>. <ttl> AAAA <ipv6>
+  update delete <name>.<zone>. TXT
+  update add <name>.<zone>. <ttl> TXT "ddns-simple-server updated <iso> from <ip>"
   send
   ```
+  Record names must be fully qualified (`<name>.<zone>.`): nsupdate does not append the zone
+  to relative names in update commands, so a bare name is rejected by named with NOTZONE.
 - Execute with `subprocess.run([... 'nsupdate', '-k', keyfile], input=..., timeout=...)`; `returncode == 0` = success.
 - **Idempotency**: track last IP per `(username, record_type)`; skip records whose value is unchanged and only rewrite TXT when an address actually changes.
 - Validate/normalize IPs (reject malformed input before calling nsupdate).
