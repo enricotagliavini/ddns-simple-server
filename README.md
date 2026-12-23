@@ -195,6 +195,21 @@ tampering or replay (older than `signature_ttl`) is rejected.
 Response (JSON): `{"status": "ok", "message": "updated A", "records": ["A"]}` or
 `{"status": "ok", "message": "no changes"}`.
 
+For hosts that should track their own addresses (e.g. from cron), `scripts/update_dns_record_auto.sh`
+detects the default-gateway interface and its primary global IPv4/IPv6 addresses, then signs and
+POSTs them — same scheme as above, no manual IP configuration:
+
+```bash
+./scripts/update_dns_record_auto.sh \
+    --url https://dns.example.com \
+    --username dnsrecord \
+    --api-key-file /etc/ddns-simple-server/keys/dnsrecord.apikey
+```
+
+Addresses can be overridden with `--iface` / `--ipv4` / `--ipv6`; if only one address family is
+available, the other record is simply skipped (with a warning). The script exits non-zero on
+HTTP or connection errors.
+
 ---
 
 ## Security notes

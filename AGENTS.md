@@ -86,7 +86,8 @@ ddns-simple-server/
 ├── tests/                           # test_config, test_auth, test_dns, test_server
 ├── etc/ddns-simple-server/          # example config + keys/ (0600)
 ├── systemd/                         # Type=simple (or Type=notify) unit
-└── scripts/                         # generate_api_key.sh, update_dns_record.sh (signed client)
+└── scripts/                         # generate_api_key.sh, update_dns_record.sh (signed client),
+                                     # update_dns_record_auto.sh (auto-detects default-route IPs)
 ```
 
 Package name `ddns-simple-server` → import package `ddns_simple_server`; console command
