@@ -2,7 +2,7 @@
 # at the sdist of the GitHub Release tagged with this prefix plus the version.
 # When bumping Version, keep the prefix in sync with the tag you actually push
 # (see the "Releases" note in AGENTS.md).
-%global gh_tag b%{version}
+%global gh_tag v%{version}
 # Upstream artifact filenames use the normalized project name (underscores),
 # even though the project name itself uses hyphens.
 %global pypi_name ddns_simple_server
