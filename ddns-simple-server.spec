@@ -8,7 +8,7 @@
 %global pypi_name ddns_simple_server
 
 Name:           ddns-simple-server
-Version:        0.2.2
+Version:        0.2.3
 Release:        %autorelease
 Summary:        Simple Dynamic DNS daemon that updates BIND named records via nsupdate
 
