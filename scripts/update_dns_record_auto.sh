@@ -2,9 +2,14 @@
 #
 # update_dns_record_auto.sh — auto-detecting DDNS client for ddns-simple-server.
 #
-# Detects the interface used as the default gateway, reads its primary global IPv4 and
-# IPv6 addresses, then signs and POSTs them to the server's /update endpoint — the same
+# Detects the interface used as the default gateway, reads its primary global IPv6
+# address, then signs and POSTs it to the server's /update endpoint — the same
 # HMAC-SHA256 scheme as update_dns_record.sh, but with no manual IP configuration.
+# IPv4 is not detected locally: a host's local IPv4 is typically a private (RFC 1918)
+# address behind NAT and unreachable from the internet. Instead the client sends the
+# special value ipv4=auto and the server updates the A record from the client's IPv4
+# address — the address the server actually sees (a reverse proxy's forwarding header
+# when present, else the connection peer; e.g. the public IP of the NAT gateway).
 # Suitable for cron/systemd timers on the host whose records should track its addresses.
 #
 # Usage:
@@ -13,14 +18,13 @@
 #     --username dnsrecord \
 #     --api-key-file /etc/ddns-simple-server/keys/dnsrecord.apikey
 #
-# Optional overrides: --iface IFACE, --ipv4 ADDR, --ipv6 ADDR, --endpoint PATH.
+# Optional overrides: --iface IFACE, --ipv6 ADDR, --endpoint PATH.
 # Only one of --api-key / --api-key-file is required.
 
 set -euo pipefail
 
 url=""
 username=""
-ipv4=""
 ipv6=""
 iface=""
 api_key=""
@@ -30,10 +34,11 @@ endpoint="/update"
 usage() {
     cat <<'EOF'
 usage: update_dns_record_auto.sh --url URL --username NAME (--api-key KEY | --api-key-file FILE)
-                                 [--iface IFACE] [--ipv4 IPv4] [--ipv6 IPv6] [--endpoint /update]
+                                 [--iface IFACE] [--ipv6 IPv6] [--endpoint /update]
 
-Detects the default-gateway interface and its primary global IPv4/IPv6 addresses unless
-overridden with --iface/--ipv4/--ipv6. At least one address must be available.
+Detects the default-gateway interface and its primary global IPv6 address unless
+overridden with --iface/--ipv6. IPv4 is requested with the special value ipv4=auto:
+the server updates the A record from the client's IPv4 address.
 EOF
 }
 
@@ -44,7 +49,6 @@ while [ "$#" -gt 0 ]; do
         --url)          url="${2:-}";  shift 2 ;;
         --username)     username="${2:-}"; shift 2 ;;
         --iface)        iface="${2:-}"; shift 2 ;;
-        --ipv4)         ipv4="${2:-}"; shift 2 ;;
         --ipv6)         ipv6="${2:-}"; shift 2 ;;
         --api-key)      api_key="${2:-}"; shift 2 ;;
         --api-key-file) api_key_file="${2:-}"; shift 2 ;;
@@ -81,13 +85,6 @@ detect_iface() {
         awk '/default/ { for (i = 1; i < NF; i++) if ($i == "dev") { print $(i+1); exit } }'
 }
 
-# First global IPv4 address on the interface (prefix stripped).
-detect_ipv4() {
-    local addrs
-    addrs=$(ip -4 -o addr show dev "$1" scope global 2>/dev/null) || addrs=""
-    printf '%s\n' "$addrs" | awk '{ print $4; exit }' | cut -d/ -f1
-}
-
 # First global IPv6 address on the interface, preferring stable addresses: skip
 # privacy-extension (temporary) and deprecated ones when alternatives exist.
 detect_ipv6() {
@@ -109,20 +106,15 @@ if [ -z "$iface" ]; then
     [ -n "$iface" ] || die "no default route found; pass --iface explicitly"
 fi
 
-if [ -z "$ipv4" ]; then
-    ipv4=$(detect_ipv4 "$iface")
-fi
 if [ -z "$ipv6" ]; then
     ipv6=$(detect_ipv6 "$iface")
 fi
 
-if [ -z "$ipv4" ] && [ -z "$ipv6" ]; then
-    die "no global IPv4/IPv6 address found on interface $iface"
-fi
-[ -n "$ipv4" ] || echo "update_dns_record_auto.sh: warning: no global IPv4 on $iface; updating AAAA only" >&2
-[ -n "$ipv6" ] || echo "update_dns_record_auto.sh: warning: no global IPv6 on $iface; updating A only" >&2
+# No IPv6 is not fatal: the request still updates the A record, because the server
+# fills it in from the client's IPv4 address.
+[ -n "$ipv6" ] || echo "update_dns_record_auto.sh: warning: no global IPv6 on $iface; AAAA not updated (server uses the detected client IPv4 for the A record)" >&2
 
-echo "update_dns_record_auto.sh: interface $iface, ipv4=${ipv4:-<none>}, ipv6=${ipv6:-<none>}" >&2
+echo "update_dns_record_auto.sh: interface $iface, ipv6=${ipv6:-<none>}" >&2
 
 # --- Signed request (mirrors update_dns_record.sh) ----------------------------
 
@@ -130,9 +122,11 @@ echo "update_dns_record_auto.sh: interface $iface, ipv4=${ipv4:-<none>}, ipv6=${
 timestamp=$(date +%s)
 
 # Canonical string must match the server's compute_signature exactly:
-#   <timestamp>\nusername=<username>\nipv4=<ipv4 or ''>\nipv6=<ipv6 or ''>
-canonical=$(printf '%s\nusername=%s\nipv4=%s\nipv6=%s' \
-    "$timestamp" "$username" "$ipv4" "$ipv6")
+#   <timestamp>\nusername=<username>\nipv4=auto\nipv6=<ipv6 or ''>
+# ipv4=auto is signed as-is; the server substitutes the incoming connection's IPv4
+# only after verifying the signature.
+canonical=$(printf '%s\nusername=%s\nipv4=auto\nipv6=%s' \
+    "$timestamp" "$username" "$ipv6")
 
 # HMAC-SHA256 over the canonical bytes, keyed by the secret. We pass the key as hex to
 # openssl so any byte value is safe.
@@ -143,7 +137,7 @@ signature=$(printf '%s' "$canonical" | \
 
 body_args=(
     --data-urlencode "username=${username}"
-    --data-urlencode "ipv4=${ipv4}"
+    --data-urlencode "ipv4=auto"
     --data-urlencode "ipv6=${ipv6}"
     --data-urlencode "api_key=${api_key}"
     --data-urlencode "timestamp=${timestamp}"

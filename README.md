@@ -61,7 +61,7 @@ group = ddns
 ttl = 60
 # HMAC timestamp validity window (seconds, anti-replay)
 signature_ttl = 300
-# max requests/IP/minute (0 = disabled)
+# max requests/account/minute (0 = disabled)
 rate_limit = 0
 
 # one section per user; the section name is the record name (FQDN = <name>.<zone>)
@@ -87,7 +87,7 @@ records = A
 | `user` / `group` | Service account the systemd unit runs the service as (set `User=`/`Group=` in the unit). |
 | `ttl` | Default record TTL (seconds). Per-user override allowed. |
 | `signature_ttl` | HMAC timestamp validity window, seconds (anti-replay). |
-| `rate_limit` | Max requests per IP per minute (`0` = disabled). |
+| `rate_limit` | Max requests per account (user section) per minute (`0` = disabled). |
 
 Each user section requires a `key` (TSIG key file) and exactly one of `api_key` (inline) or
 `api_key_file`. `records` must include at least one of `A` / `AAAA`.
@@ -196,8 +196,8 @@ Response (JSON): `{"status": "ok", "message": "updated A", "records": ["A"]}` or
 `{"status": "ok", "message": "no changes"}`.
 
 For hosts that should track their own addresses (e.g. from cron), `scripts/update_dns_record_auto.sh`
-detects the default-gateway interface and its primary global IPv4/IPv6 addresses, then signs and
-POSTs them — same scheme as above, no manual IP configuration:
+detects the default-gateway interface and its primary global IPv6 address, then signs and POSTs it —
+same scheme as above, no manual IP configuration:
 
 ```bash
 ./scripts/update_dns_record_auto.sh \
@@ -206,9 +206,16 @@ POSTs them — same scheme as above, no manual IP configuration:
     --api-key-file /etc/ddns-simple-server/keys/dnsrecord.apikey
 ```
 
-Addresses can be overridden with `--iface` / `--ipv4` / `--ipv6`; if only one address family is
-available, the other record is simply skipped (with a warning). The script exits non-zero on
-HTTP or connection errors.
+The script sends the special value `ipv4=auto`: a host's local IPv4 is typically a private (RFC 1918)
+address behind NAT, unreachable from the internet, so instead **the server updates the A record from
+the client's IPv4 address** — the address it actually sees for the client (e.g. the public IP of the
+NAT gateway), taken from `X-Real-IP` / `X-Forwarded-For` when a reverse proxy sets them, else the TCP
+peer. The signature covers the literal `auto`; the server substitutes the address only after
+verification. Over a native IPv6 connection there is no IPv4 value, so the A record is left
+unchanged. An absent or empty `ipv4` means "no IPv4 to report" and skips the A record.
+
+The IPv6 address can be overridden with `--iface` / `--ipv6`. The script exits non-zero on HTTP or
+connection errors.
 
 ### Schedule it with a systemd user timer
 
@@ -248,7 +255,13 @@ lingering: `sudo loginctl enable-linger $USER`. Inspect with
 
 - **No cleartext passwords** — clients authenticate with an API key + HMAC-SHA256 signature.
 - **Anti-replay** — signatures include an epoch `timestamp` validated within `signature_ttl`.
-- **Rate limiting** — optional per-IP limiter (`rate_limit`).
+- **Rate limiting** — optional per-account limiter (`rate_limit`, keyed by the user's record name).
+- **Reverse-proxy client IP** — the server resolves the client IP from `X-Real-IP` /
+  `X-Forwarded-For` when present (falling back to the TCP peer); this feeds `ipv4=auto` and the
+  access logs. The headers are trusted unconditionally: clients are authenticated, an authenticated
+  client could set `ipv4` explicitly anyway, and rate limiting is per-account, so a spoofed header
+  gains nothing. Have your proxy set them — nginx: `proxy_set_header X-Real-IP $remote_addr;`,
+  httpd: `RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}e"`.
 - **TLS is outsourced** — this service speaks cleartext HTTP. Terminate TLS at a front proxy
   (nginx, Caddy, httpd) that forwards to this service (typically over `localhost`). Bind to a
   loopback address — the default `::1` (IPv6); use `::` (dual-stack) if the front proxy or

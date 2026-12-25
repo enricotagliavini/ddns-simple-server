@@ -10,7 +10,7 @@ Verification (server side), in order:
 2. Recompute the HMAC over ``timestamp`` + params and compare with
    :func:`hmac.compare_digest` (constant time).
 3. Reject if ``abs(now - timestamp) > signature_ttl`` (anti-replay).
-4. Enforce the optional per-IP ``rate_limit``.
+4. Enforce the optional per-account ``rate_limit`` (keyed by the user's record name).
 
 All failures raise an :class:`AuthError`; subclasses carry the HTTP status code the server
 should return (``401`` for signature/key/timestamp problems, ``429`` for rate limiting).
@@ -56,7 +56,7 @@ class StaleTimestamp(AuthError):
 
 
 class RateLimited(AuthError):
-    """The client IP has exceeded the configured request rate."""
+    """The account has exceeded the configured request rate."""
 
     status_code = 429
 
@@ -84,9 +84,9 @@ def compute_signature(secret: str, params: Mapping[str, str]) -> str:
 class RateLimiter:
     """A thread-safe sliding-window per-key request limiter.
 
-    Allows up to ``limit`` hits per ``window`` seconds for each key (typically the client
-    IP). Entries older than the window are pruned on access. ``now`` is injectable for
-    deterministic tests.
+    Allows up to ``limit`` hits per ``window`` seconds for each key (typically the
+    account name). Entries older than the window are pruned on access. ``now`` is
+    injectable for deterministic tests.
     """
 
     def __init__(self, limit: int, window: int = RATE_LIMIT_WINDOW, *, now=time.time) -> None:
@@ -145,11 +145,15 @@ class Auth:
         self,
         params: Mapping[str, str],
         signature: str | None,
-        client_ip: str | None = None,
         *,
         now: float | None = None,
     ) -> UserConfig:
         """Verify a signed request and return the authenticated user.
+
+        Rate limiting (when enabled) is keyed by the authenticated account
+        (``user.name``). Client IP would be evadable via forwarding-header
+        spoofing and adds nothing: authenticated clients can set ``ipv4``
+        explicitly anyway.
 
         Raises :class:`AuthError` (with the appropriate ``status_code``) on any failure.
         """
@@ -175,8 +179,7 @@ class Auth:
                 f"timestamp outside validity window ({self._signature_ttl}s)"
             )
 
-        if self._rate_limiter is not None and client_ip is not None:
-            if not self._rate_limiter.allow(client_ip):
-                raise RateLimited("rate limit exceeded")
+        if self._rate_limiter is not None and not self._rate_limiter.allow(user.name):
+            raise RateLimited("rate limit exceeded")
 
         return user

@@ -20,7 +20,13 @@ import pytest
 from ddns_simple_server.auth import Auth, compute_signature
 from ddns_simple_server.config import load_config
 from ddns_simple_server.dns import DDNSUpdate, DNSUpdateError, InvalidIP, UpdateResult
-from ddns_simple_server.server import DDNSServer, UpdateHandler, _client_ip
+from ddns_simple_server.server import (
+    DDNSServer,
+    UpdateHandler,
+    _client_ip,
+    _peer_ip,
+    _peer_ipv4,
+)
 
 SECRET = "topsecret"
 
@@ -120,8 +126,8 @@ def running(dns, config_path, listen="127.0.0.1"):
         server.stop()
 
 
-def _request(method, url, data=None):
-    req = urllib.request.Request(url, data=data, method=method)
+def _request(method, url, data=None, headers=None):
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
     try:
         with urllib.request.urlopen(req) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
@@ -216,15 +222,53 @@ def test_dual_stack_socket_serves_ipv6_and_ipv4(tmp_path):
     assert body4["status"] == "ok"
 
 
-def test_client_ip_unwraps_ipv4_mapped():
-    # On a dual-stack socket IPv4 clients arrive as ::ffff:1.2.3.4; rate-limit
-    # buckets and logs must show the plain IPv4 address.
-    assert _client_ip(("::ffff:1.2.3.4", 4444, 0, 0)) == "1.2.3.4"
+def test_peer_ip_unwraps_ipv4_mapped():
+    # On a dual-stack socket IPv4 clients arrive as ::ffff:1.2.3.4; logs and
+    # ipv4=auto resolution must show the plain IPv4 address.
+    assert _peer_ip(("::ffff:1.2.3.4", 4444, 0, 0)) == "1.2.3.4"
 
 
-def test_client_ip_passes_through_native_addresses():
-    assert _client_ip(("127.0.0.1", 4444, 0, 0)) == "127.0.0.1"
-    assert _client_ip(("2001:db8::1", 4444, 0, 0)) == "2001:db8::1"
+def test_peer_ip_passes_through_native_addresses():
+    assert _peer_ip(("127.0.0.1", 4444, 0, 0)) == "127.0.0.1"
+    assert _peer_ip(("2001:db8::1", 4444, 0, 0)) == "2001:db8::1"
+
+
+class _FakeHandler:
+    """Minimal stand-in for UpdateHandler: headers dict + client_address tuple."""
+
+    def __init__(self, headers=None, client_address=("127.0.0.1", 4444, 0, 0)):
+        self.headers = headers or {}
+        self.client_address = client_address
+
+
+def test_client_ip_prefers_x_real_ip():
+    handler = _FakeHandler({
+        "X-Real-IP": "203.0.113.7",
+        "X-Forwarded-For": "198.51.100.1, 203.0.113.7",
+    })
+    assert _client_ip(handler) == "203.0.113.7"
+
+
+def test_client_ip_falls_back_to_xff_leftmost():
+    handler = _FakeHandler({"X-Forwarded-For": "198.51.100.9, 203.0.113.7"})
+    assert _client_ip(handler) == "198.51.100.9"
+
+
+def test_client_ip_falls_back_to_peer():
+    assert _client_ip(_FakeHandler()) == "127.0.0.1"
+
+
+def test_client_ip_ignores_blank_headers():
+    handler = _FakeHandler({"X-Real-IP": "  ", "X-Forwarded-For": ""})
+    assert _client_ip(handler) == "127.0.0.1"
+
+
+def test_peer_ipv4_only_accepts_ipv4():
+    # The A-record fallback must only fire for IPv4 peers; IPv6 addresses and
+    # unparseable values yield None.
+    assert _peer_ipv4("1.2.3.4") == "1.2.3.4"
+    assert _peer_ipv4("2001:db8::1") is None
+    assert _peer_ipv4("garbage") is None
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +313,7 @@ def test_update_no_changes(tmp_path):
 
 
 def test_update_ipv6_only(tmp_path):
+    # An empty ipv4 means "no IPv4 to report": the A record is skipped.
     config_path = write_config(tmp_path)
     dns = FakeDNS()
     with running(dns, config_path) as srv:
@@ -277,6 +322,73 @@ def test_update_ipv6_only(tmp_path):
             f"http://127.0.0.1:{srv.port}/update",
             data=signed_body(ipv4="", ipv6="2001:db8::1").encode(),
         )
+    update, _ = dns.calls[0]
+    assert update.ipv4 is None
+    assert update.ipv6 == "2001:db8::1"
+
+
+def test_update_ipv4_auto_uses_incoming_connection(tmp_path):
+    # ipv4=auto is a special value: the server substitutes the connection's peer
+    # address (127.0.0.1 here) as the A-record value.
+    config_path = write_config(tmp_path)
+    dns = FakeDNS()
+    with running(dns, config_path) as srv:
+        status, _ = _request(
+            "POST",
+            f"http://127.0.0.1:{srv.port}/update",
+            data=signed_body(ipv4="auto").encode(),
+        )
+    assert status == 200
+    update, _ = dns.calls[0]
+    assert update.ipv4 == "127.0.0.1"
+
+
+def test_update_ipv4_auto_honors_x_real_ip(tmp_path):
+    # Behind a reverse proxy that sets X-Real-IP, ipv4=auto resolves to the
+    # header value, not the TCP peer.
+    config_path = write_config(tmp_path)
+    dns = FakeDNS()
+    with running(dns, config_path) as srv:
+        status, _ = _request(
+            "POST",
+            f"http://127.0.0.1:{srv.port}/update",
+            data=signed_body(ipv4="auto").encode(),
+            headers={"X-Real-IP": "203.0.113.7"},
+        )
+    assert status == 200
+    update, _ = dns.calls[0]
+    assert update.ipv4 == "203.0.113.7"
+
+
+def test_update_ipv4_auto_honors_x_forwarded_for(tmp_path):
+    # Without X-Real-IP, the leftmost X-Forwarded-For entry is used.
+    config_path = write_config(tmp_path)
+    dns = FakeDNS()
+    with running(dns, config_path) as srv:
+        status, _ = _request(
+            "POST",
+            f"http://127.0.0.1:{srv.port}/update",
+            data=signed_body(ipv4="auto").encode(),
+            headers={"X-Forwarded-For": "198.51.100.23, 203.0.113.7"},
+        )
+    assert status == 200
+    update, _ = dns.calls[0]
+    assert update.ipv4 == "198.51.100.23"
+
+
+@ipv6_only
+def test_update_ipv4_auto_over_ipv6_peer_skips_a(tmp_path):
+    # ipv4=auto over a native IPv6 peer: no IPv4 value is available, so the A
+    # record is left unset.
+    config_path = write_config(tmp_path)
+    dns = FakeDNS()
+    with running(dns, config_path, listen="::") as srv:
+        status, _ = _request(
+            "POST",
+            f"http://[::1]:{srv.port}/update",
+            data=signed_body(ipv4="auto", ipv6="2001:db8::1").encode(),
+        )
+    assert status == 200
     update, _ = dns.calls[0]
     assert update.ipv4 is None
     assert update.ipv6 == "2001:db8::1"

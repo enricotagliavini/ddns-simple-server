@@ -3,6 +3,11 @@
 A small stdlib ``http.server`` service exposing:
 
 - ``POST /update`` — verify the signed request (:mod:`auth`) and apply it (:mod:`dns`).
+  ``ipv4=auto`` is a special value: the server substitutes the client's IPv4 address
+  (``X-Real-IP`` / ``X-Forwarded-For`` when present, else the TCP peer — e.g. the
+  public IP behind NAT), after signature verification. IPv6 clients have no such
+  value, so the A record is left unchanged; an absent/empty ``ipv4`` simply skips
+  the A record.
 - ``GET /health`` — liveness probe, no auth.
 
 The listener is dual-stack: an IPv4 ``listen`` address binds ``AF_INET``; an IPv6 address
@@ -50,12 +55,12 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _client_ip(client_address: tuple) -> str:
-    """Return the client IP from a ``client_address`` tuple, unwrapping IPv4-mapped forms.
+def _peer_ip(client_address: tuple) -> str:
+    """Return the peer IP from a ``client_address`` tuple, unwrapping IPv4-mapped forms.
 
     On a dual-stack (AF_INET6) socket, IPv4 clients arrive as ``::ffff:1.2.3.4``.
-    Unwrap them so rate-limit buckets and access logs show the plain IPv4 address and
-    stay consistent with IPv4-only deployments.
+    Unwrap them so access logs and ``ipv4=auto`` resolution show the plain IPv4
+    address and stay consistent with IPv4-only deployments.
     """
     try:
         addr = ipaddress.ip_address(client_address[0])
@@ -64,6 +69,43 @@ def _client_ip(client_address: tuple) -> str:
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
         return str(addr.ipv4_mapped)
     return str(addr)
+
+
+def _client_ip(handler: "UpdateHandler") -> str:
+    """Best-effort client IP for logs and ``ipv4=auto`` resolution.
+
+    Honors reverse-proxy forwarding headers when present — ``X-Real-IP`` first
+    (a single unambiguous value), then the leftmost ``X-Forwarded-For`` entry —
+    falling back to the TCP peer address. The headers are trusted
+    unconditionally: clients are authenticated, an authenticated client could
+    set ``ipv4`` explicitly anyway, and the rate limiter is keyed per account
+    rather than per IP, so a spoofed header gains nothing.
+    """
+    real_ip = handler.headers.get("X-Real-IP")
+    if real_ip and real_ip.strip():
+        return real_ip.strip()
+    forwarded_for = handler.headers.get("X-Forwarded-For")
+    if forwarded_for:
+        first = forwarded_for.split(",")[0].strip()
+        if first:
+            return first
+    return _peer_ip(handler.client_address)
+
+
+def _peer_ipv4(client_ip: str) -> str | None:
+    """Return ``client_ip`` if it is an IPv4 address, else ``None``.
+
+    Used to resolve ``ipv4=auto``: the client IP (a forwarding-header value, or
+    the peer address of an IPv4 connection — native, or IPv4-mapped on a
+    dual-stack socket) is the address the server actually sees for the client —
+    typically its public IP behind NAT, unlike the host's own (often private)
+    interface address.
+    """
+    try:
+        addr = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return None
+    return str(addr) if addr.version == 4 else None
 
 
 class DDNSServer(ThreadingHTTPServer):
@@ -131,19 +173,32 @@ class UpdateHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "request body is required"})
             return
 
-        client_ip = _client_ip(self.client_address)
+        client_ip = _client_ip(self)
         try:
-            user = self.server.auth.verify(params, params.get("signature"), client_ip)
+            user = self.server.auth.verify(params, params.get("signature"))
         except AuthError as exc:
             logger.info("auth failed from %s: %s", client_ip, exc.message)
             self._send_json(exc.status_code, {"error": exc.message})
             return
 
+        ipv4 = params.get("ipv4") or None
+        if ipv4 == "auto":
+            # Explicit opt-in to server-side detection: substitute the incoming
+            # connection's IPv4. An IPv6 peer has no IPv4 value, so the A record
+            # is left unchanged (the signature covered the literal "auto" and was
+            # already verified before this substitution).
+            ipv4 = _peer_ipv4(client_ip)
+            if ipv4 is None:
+                logger.info(
+                    "ipv4=auto requested from %s but the peer is not IPv4; skipping A",
+                    client_ip,
+                )
+
         update = DDNSUpdate(
             name=user.name,
             zone=user.effective_zone(self.server.config.options.zone),
             ttl=user.effective_ttl(self.server.config.options.ttl),
-            ipv4=(params.get("ipv4") or None),
+            ipv4=ipv4,
             ipv6=(params.get("ipv6") or None),
             records=user.records,
             timestamp=_now_iso(),
@@ -191,8 +246,8 @@ class UpdateHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def address_string(self) -> str:
-        # Normalize IPv4-mapped addresses so dual-stack logs stay readable.
-        return _client_ip(self.client_address)
+        # Forwarding headers first, then the (IPv4-mapped-normalized) peer address.
+        return _client_ip(self)
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002 (shadow builtin name)
         # Route access logs through the logging module instead of stderr.

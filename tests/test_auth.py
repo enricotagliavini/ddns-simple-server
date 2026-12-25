@@ -222,11 +222,11 @@ def test_auth_rate_limit_enforced_when_enabled():
     now = 1_700_000_000.0
     auth = Auth(make_config({"rate_limit": 2}), now=lambda: now)
     params = signed_params()
-    # Two allowed, third from the same IP is rate limited.
-    auth.verify(params, REFERENCE_SIGNATURE, client_ip="1.2.3.4", now=now)
-    auth.verify(params, REFERENCE_SIGNATURE, client_ip="1.2.3.4", now=now)
+    # Two allowed, third request from the same account is rate limited.
+    auth.verify(params, REFERENCE_SIGNATURE, now=now)
+    auth.verify(params, REFERENCE_SIGNATURE, now=now)
     with pytest.raises(RateLimited, match="rate limit exceeded"):
-        auth.verify(params, REFERENCE_SIGNATURE, client_ip="1.2.3.4", now=now)
+        auth.verify(params, REFERENCE_SIGNATURE, now=now)
 
 
 def test_auth_rate_limit_disabled_by_default():
@@ -235,11 +235,20 @@ def test_auth_rate_limit_disabled_by_default():
         auth.verify(signed_params(), REFERENCE_SIGNATURE, now=NOW)
 
 
-def test_auth_rate_limit_only_applies_with_client_ip():
-    # Without client_ip, the limiter never blocks (can't attribute to an IP).
-    auth = Auth(make_config({"rate_limit": 1}))
-    auth.verify(signed_params(), REFERENCE_SIGNATURE, client_ip=None, now=NOW)
-    auth.verify(signed_params(), REFERENCE_SIGNATURE, client_ip=None, now=NOW)
+def test_auth_rate_limit_is_per_account():
+    # Each account has its own bucket: exhausting host1 does not affect host2.
+    now = 1_700_000_000.0
+    config = make_config({"rate_limit": 1})
+    config.users["host2"] = make_user(name="host2", api_key="other-secret")
+    auth = Auth(config, now=lambda: now)
+
+    auth.verify(signed_params(), REFERENCE_SIGNATURE, now=now)
+    with pytest.raises(RateLimited, match="rate limit exceeded"):
+        auth.verify(signed_params(), REFERENCE_SIGNATURE, now=now)
+
+    params2 = signed_params(username="host2", api_key="other-secret")
+    user = auth.verify(params2, compute_signature("other-secret", params2), now=now)
+    assert user.name == "host2"
 
 
 def test_lookup_empty_and_unknown():
